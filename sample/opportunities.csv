@@ -1,0 +1,40 @@
+Id,Account Name,CreatedDate,StageName,IsClosed,IsWon,Amount
+00600005,Atlas Systems,2026-11-22,Closed Won,true,true,18000
+00600007,Beacon Labs,2026-10-03,Closed Won,true,true,18000
+00600008,Beacon Logistics,2026-10-18,Negotiation,false,false,36000
+00600010,Beacon Software,2026-10-11,Closed Lost,true,false,90000
+00600011,Beacon Systems,2026-09-24,Closed Won,true,true,24000
+00600012,Cobalt Analytics,2026-09-02,Closed Won,true,true,60000
+00600013,Cobalt Industrial,2026-07-26,Discovery,false,false,90000
+00600014,Cobalt Partners,2026-11-28,Closed Won,true,true,18000
+00600016,Cobalt Systems,2026-11-01,Closed Lost,true,false,90000
+00600021,Copper Partners,2026-08-03,Proposal,false,false,48000
+00600022,Copper Software,2026-09-13,Discovery,false,false,24000
+00600024,Ember Health,2026-11-18,Closed Won,true,true,48000
+00600026,Ember Software,2026-05-15,Closed Lost,true,false,48000
+00600031,Falcon Partners,2026-05-11,Closed Lost,true,false,48000
+00600032,Falcon Software,2026-11-06,Closed Lost,true,false,90000
+00600038,Harbor Analytics,2026-08-30,Closed Won,true,true,60000
+00600040,Harbor Industrial,2026-09-10,Closed Lost,true,false,60000
+00600041,Harbor Labs,2026-08-16,Closed Won,true,true,90000
+00600042,Harbor Logistics,2026-09-30,Closed Lost,true,false,18000
+00600046,Juniper Health,2026-08-21,Discovery,false,false,36000
+00600049,Juniper Logistics,2026-08-29,Closed Won,true,true,60000
+00600052,Keystone Health,2026-06-04,Discovery,false,false,18000
+00600059,Lumen Systems,2026-05-08,Proposal,false,false,36000
+00600069,Orbit Industrial,2026-07-04,Closed Won,true,true,24000
+00600070,Orbit Logistics,2026-05-22,Closed Won,true,true,18000
+00600071,Orbit Software,2026-07-04,Discovery,false,false,36000
+00600072,Orbit Systems,2026-07-16,Closed Lost,true,false,60000
+00600073,Pine Analytics,2026-06-28,Closed Won,true,true,36000
+00600079,Quarry Labs,2026-06-29,Closed Lost,true,false,90000
+00600081,Quarry Software,2026-04-26,Closed Lost,true,false,48000
+00600082,Quarry Systems,2026-11-02,Discovery,false,false,18000
+00600083,Ridge Analytics,2026-10-17,Closed Won,true,true,90000
+00600086,Summit Health,2026-07-29,Proposal,false,false,48000
+00600090,Summit Systems,2026-09-22,Closed Won,true,true,60000
+00600092,Tidal Industrial,2026-09-22,Negotiation,false,false,24000
+00600094,Tidal Logistics,2026-08-31,Closed Lost,true,false,48000
+00600095,Tidal Partners,2026-08-20,Closed Lost,true,false,90000
+00600098,Vector Health,2026-08-09,Closed Lost,true,false,36000
+00600103,Vector Systems,2026-08-21,Proposal,false,false,18000
