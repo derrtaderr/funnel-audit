@@ -48,7 +48,7 @@ Salesforce lead reports often filter out converted leads by default. Include the
 python3 funnel_audit.py --leads contacts.csv --opps deals.csv --out report.md --fix-lists fixes/
 ```
 
-Include the associated company IDs on both exports. In a real HubSpot portal we tested, a contact's free-text Company Name often didn't match the name on the company record it was linked to; matching on the linked company ID caught every one, and name matching caught none.
+Include the associated company IDs on both exports. In a HubSpot test portal with demo records, a contact's free-text Company Name differed from the name on the company record it was linked to. Matching on the linked company ID caught those contacts, and name matching caught none of them.
 
 Report labels (`Lead Source`, `Created Date`) and API names (`LeadSource`, `CreatedDate`) both work. If a required column is missing, the script names it and lists the headers it found.
 
