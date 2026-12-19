@@ -80,7 +80,7 @@ class AuditTests(unittest.TestCase):
         self.assertAlmostEqual(self.r["account_to_win"], 3 / 4)
 
     def test_stranded_leads(self):
-        ids = [l["id"] for l, _ in self.r["stranded"]]
+        ids = [l["id"] for l, _, _ in self.r["stranded"]]
         self.assertEqual(ids, ["l3"])
         self.assertEqual(self.r["stranded_value"], 40000)
 
@@ -98,6 +98,62 @@ class AuditTests(unittest.TestCase):
         text = fa.report(self.r)
         self.assertIn("## 3. Conversion, counted three ways", text)
         self.assertIn("boss@epsilon.com", text)
+
+
+class NewMeasureTests(unittest.TestCase):
+    def test_company_id_match_when_names_differ(self):
+        # Seen in a real HubSpot portal: the contact's free-text company differs from the linked company record.
+        leads = [{"id": "c1", "email": "kim@example-a.com", "company": "Quillfeather", "company_ids": "900",
+                  "created": "2026-10-24", "last_activity": "2026-12-01", "deal_ids": ""}]
+        opps = [opp("d1", "closedwon", 270000, account="Oakhurst Grocers", created="2026-12-07")]
+        opps[0]["company_ids"] = "900"
+        opps[0]["contact_ids"] = ""
+        r = fa.audit(leads, opps, today=TODAY)
+        self.assertEqual(len(r["stranded"]), 1)
+        self.assertEqual(r["stranded"][0][2], "id")
+
+    def test_since_window_filters_both_files(self):
+        leads = [{"id": "a", "email": "a@x.com", "created": "2025-01-01"},
+                 {"id": "b", "email": "b@y.com", "created": "2026-06-01"}]
+        opps = [opp("o1", "Closed Won", 10, created="2025-02-01"), opp("o2", "Closed Won", 10, created="2026-07-01")]
+        r = fa.audit(leads, opps, today=TODAY, since=dt.date(2026, 1, 1))
+        self.assertEqual((r["n_leads"], r["n_opps"], r["n_won"]), (1, 1, 1))
+
+    def test_hand_raisers_on_and_off_deal_with_days(self):
+        leads = [
+            {"id": "h1", "email": "h1@acme.com", "source": "Demo Request", "created": "2026-06-01", "converted_opp": "o1"},
+            {"id": "h2", "email": "h2@acme.com", "source": "Contact Sales", "created": "2026-06-01"},
+            {"id": "x", "email": "x@zeta.com", "source": "Webinar", "created": "2026-06-01"},
+        ]
+        opps = [opp("o1", "Proposal", 5000, account="Acme", created="2026-06-11")]
+        r = fa.audit(leads, opps, today=TODAY)
+        self.assertEqual(r["n_hr"], 2)
+        self.assertEqual(len(r["hr_on_deal"]), 1)
+        self.assertEqual(r["hr_days"], [10])
+        self.assertEqual([l["id"] for l, _ in r["hr_off_deal"]], ["h2"])  # same company, left off the deal
+
+    def test_no_link_columns_means_sections_unreadable(self):
+        r = fa.audit([{"id": "a", "email": "a@x.com"}], [opp("o1", "Closed Won", 10)], today=TODAY)
+        self.assertFalse(r["links_supplied"])
+        self.assertIn("Can't be read without contact-to-deal links", fa.report(r))
+
+    def test_empty_link_column_is_still_readable(self):
+        r = fa.audit([{"id": "a", "email": "a@x.com", "deal_ids": ""}], [opp("o1", "Closed Won", 10)], today=TODAY)
+        self.assertTrue(r["links_supplied"])
+        self.assertEqual(r["n_no_people"], 1)
+
+    def test_fix_lists_written(self):
+        leads = [{"id": "l", "email": "l@acme.com", "company": "Acme", "created": "2026-06-01",
+                  "last_activity": "2026-12-01", "deal_ids": ""}]
+        opps = [opp("o1", "Closed Won", 900, account="Acme", created="2026-07-01")]
+        r = fa.audit(leads, opps, today=TODAY)
+        d = tempfile.mkdtemp()
+        files = fa.write_fix_lists(r, d)
+        with open(files["stranded_leads"]) as f:
+            rows = list(csv.DictReader(f))
+        self.assertEqual(rows[0]["deal_id"], "o1")
+        with open(files["deals_no_contact"]) as f:
+            self.assertEqual(list(csv.DictReader(f))[0]["state"], "won")
 
 
 class HubSpotTests(unittest.TestCase):
@@ -135,6 +191,13 @@ class LoadTests(unittest.TestCase):
         p = self._csv(["Record ID", "Email", "Associated Deal IDs", "Create Date"], [["9", "a@b.com", "5;6", "2026-01-02"]])
         rows = fa.load(p, "leads")
         self.assertEqual(rows[0]["deal_ids"], "5;6")
+
+    def test_association_column_found_by_prefix(self):
+        p = self._csv(["Record ID", "Email", "Associated Deal (IDs)", "Associated Company IDs (Primary)"],
+                      [["9", "a@b.com", "5", "77"]])
+        rows = fa.load(p, "leads")
+        self.assertEqual(rows[0]["deal_ids"], "5")
+        self.assertEqual(rows[0]["company_ids"], "77")
 
     def test_missing_required_column_exits(self):
         p = self._csv(["Name"], [["x"]])
