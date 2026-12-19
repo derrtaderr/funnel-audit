@@ -5,7 +5,7 @@ See what your lead funnel hides, using your own CRM exports. One Python file, st
 It answers five questions an MQL dashboard can't:
 
 1. **How many people sit on each deal?** A lead funnel counts every one of them as a separate lead and credits the deal to one.
-2. **How much won revenue has nobody attached?** In Salesforce and HubSpot, marketing gets credit for a deal only through a contact attached to it. A deal with no contact can never show up in a marketing report.
+2. **How much won revenue has no contact attached?** In Salesforce and HubSpot, marketing gets credit for a deal only through a contact attached to it. A deal with no contact can never show up in a marketing report.
 3. **What does conversion look like counted by leads, by accounts and by opportunities?** Same won deals, three denominators, three very different stories.
 4. **Which leads were worked but never converted?** Recent activity, no conversion, and a matching deal created after them. That's the signal marketing never gets back.
 5. **How much won revenue can marketing actually trace to a lead?**

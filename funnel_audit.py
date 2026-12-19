@@ -286,7 +286,7 @@ def report(r, top=20):
       "looks, even when nothing is wrong.")
     w("")
 
-    w("## 2. Deals with nobody attached")
+    w("## 2. Deals with no contact attached")
     share = r["n_no_people"] / r["n_opps"] if r["n_opps"] else 0
     won_share = r["won_no_people"] / r["won_total"] if r["won_total"] else 0
     w(f"**{r['n_no_people']:,} deals ({pct(share)}) have no contact attached.** "
