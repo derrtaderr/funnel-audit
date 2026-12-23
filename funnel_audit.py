@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""funnel-audit: see what your lead funnel hides, from your own CRM exports.
+"""funnel-leak-report: see what your lead funnel hides, from your own CRM exports.
 
 Reads CSV exports from Salesforce or HubSpot and reports:
 

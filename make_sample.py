@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write a synthetic Salesforce-style export to sample/ so you can try funnel-audit
+"""Write a synthetic Salesforce-style export to sample/ so you can try funnel-leak-report
 before pointing it at your own CRM. Every company, person and number here is made up.
 
     python3 make_sample.py && python3 funnel_audit.py --leads sample/leads.csv \

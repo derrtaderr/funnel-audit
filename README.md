@@ -1,4 +1,4 @@
-# funnel-audit
+# funnel-leak-report
 
 See what your lead funnel hides, using your own CRM exports. One Python file, standard library only, nothing leaves your machine, no API key.
 
@@ -16,7 +16,7 @@ Add `--fix-lists fixes/` and it also writes three CSVs your team can work throug
 ## Try it on sample data (30 seconds)
 
 ```bash
-git clone https://github.com/derrtaderr/funnel-audit && cd funnel-audit
+git clone https://github.com/derrtaderr/funnel-leak-report && cd funnel-leak-report
 python3 make_sample.py
 python3 funnel_audit.py --leads sample/leads.csv --opps sample/opportunities.csv \
   --roles sample/contact_roles.csv --contacts sample/contacts.csv --today 2026-12-18
