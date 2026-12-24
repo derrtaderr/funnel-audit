@@ -126,6 +126,9 @@ characters from the CRM are removed before printing. The token is sent only to t
 - `sf org display` no longer prints the access token in current versions of the Salesforce CLI. The README
   gives `sf org auth show-access-token` for the token and `sf org display` for the address.
 
+- The report's list of personal email domains is longer now (yahoo.co.uk, web.de, qq.com and others). The report
+  and the plan share it. With the short list, two strangers with yahoo.co.uk addresses looked like colleagues.
+
 ## Known limits
 
 - Accounts that share a name are found by the longest word in the name, so "DataDog" and "Data Dog" are not
@@ -140,7 +143,7 @@ Run before every commit. No network, no key.
 
 | Area | Command |
 |---|---|
-| Report (must not change) | `python3 -m unittest test_funnel_audit` |
+| Report (still read-only and offline) | `python3 -m unittest test_funnel_audit` |
 | Fake Salesforce | `python3 -m unittest test_fake_salesforce` |
 | Connection, errors, export | `python3 -m unittest test_fix_connect` |
 | Plan | `python3 -m unittest test_fix_plan` |

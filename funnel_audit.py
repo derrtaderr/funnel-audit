@@ -82,7 +82,12 @@ REQUIRED = {"leads": ["id"], "opps": ["id"], "roles": ["opp_id", "contact_id"], 
 
 FREE_MAIL = {
     "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com",
-    "live.com", "msn.com", "proton.me", "protonmail.com", "me.com", "gmx.com",
+    "live.com", "msn.com", "proton.me", "protonmail.com", "pm.me", "me.com", "mac.com", "gmx.com",
+    "googlemail.com", "ymail.com", "rocketmail.com", "mail.com", "comcast.net", "verizon.net", "att.net", "sbcglobal.net",
+    "yahoo.co.uk", "yahoo.co.in", "yahoo.ca", "yahoo.fr", "yahoo.de", "yahoo.com.br", "yahoo.com.au", "yahoo.co.jp",
+    "hotmail.co.uk", "hotmail.fr", "hotmail.de", "hotmail.it", "live.co.uk", "outlook.fr", "outlook.de", "btinternet.com",
+    "web.de", "gmx.de", "gmx.net", "t-online.de", "orange.fr", "wanadoo.fr", "free.fr", "laposte.net", "libero.it",
+    "mail.ru", "yandex.ru", "qq.com", "163.com", "126.com", "naver.com", "rediffmail.com",
 }
 WON_WORDS = ("closed won", "closedwon", "won")
 LOST_WORDS = ("closed lost", "closedlost", "lost")

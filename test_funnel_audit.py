@@ -100,6 +100,14 @@ class AuditTests(unittest.TestCase):
         self.assertIn("boss@epsilon.com", text)
 
 
+class PersonalAddressTests(unittest.TestCase):
+    def test_personal_addresses_outside_the_us_are_not_a_company(self):
+        for d in ("yahoo.co.uk", "hotmail.co.uk", "googlemail.com", "web.de", "gmx.de", "orange.fr", "yahoo.fr", "libero.it",
+                  "qq.com", "163.com", "yahoo.co.in", "mail.ru", "comcast.net", "pm.me", "mail.com", "ymail.com"):
+            self.assertIsNone(fa.domain(f"ann@{d}"), d)
+        self.assertEqual(fa.domain("ann@orange.com"), "orange.com")
+
+
 class NewMeasureTests(unittest.TestCase):
     def test_company_id_match_when_names_differ(self):
         # Seen in a real HubSpot portal: the contact's free-text company differs from the linked company record.
