@@ -68,6 +68,15 @@ class AttachTests(ApplyCase):
         self.assertIn("Ann Lee", self.out)
         self.assertFalse(self.org.get("Lead", self.lead)["IsConverted"])
 
+    def test_the_result_names_the_contact_that_was_put_on(self):
+        self.org.get("Contact", self.ann)["Name"] = "Bo Diaz"
+        who = f"Ann Lee, as contact Bo Diaz ({self.ann}) -> Acme renewal: "
+        self.approve()
+        self.apply()
+        self.assertIn(who + "attached and verified", self.out)
+        self.apply()
+        self.assertIn(who + "already done", self.out)
+
     def test_a_second_run_writes_nothing(self):
         self.approve()
         self.apply()
@@ -765,7 +774,7 @@ class UnknownWriteTests(ApplyCase):
         self.fake.hold_next("POST")
         self.apply()
         self.assertEqual((self.code, self.roles()), (1, []))
-        for words in ("Ann Lee -> Acme renewal: UNKNOWN", "Wait a few minutes", "1 row was not tried", "1 unknown"):
+        for words in (f"Ann Lee, as contact Ann Lee ({self.ann}) -> Acme renewal: UNKNOWN", "Wait a few minutes", "1 row was not tried", "1 unknown"):
             self.assertIn(words, self.out)
 
     def refused_every_time(self):

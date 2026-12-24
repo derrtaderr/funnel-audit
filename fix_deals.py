@@ -1081,7 +1081,8 @@ def apply_rows(sf, log, user, approved, status):
         except Problem as e:
             kind, words, stop = "not done", f"NOT DONE. {e}", e.stop
         count[kind] += 1
-        print(clean(f"{row['lead_name']} -> {row['deal_name']}: {words}"))
+        who = f", as contact {row['contact_name']} ({row['contact_id']})" if row["contact_id"] else ""
+        print(clean(f"{row['lead_name']}{who} -> {row['deal_name']}: {words}"))
         if stop:
             left = len(approved) - i - 1
             print(f"Stopped here. {left} {'row was' if left == 1 else 'rows were'} not tried.")
