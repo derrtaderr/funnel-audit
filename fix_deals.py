@@ -612,28 +612,36 @@ class UndoLog:
     """
 
     def __init__(self, path, org):
-        self.path, self.org, self.entries = path, org, {}
+        self.path, self.org, self.entries, self.damaged = path, org, {}, 0
         new = not os.path.exists(path)
         self.f = os.fdopen(os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600), "a+", encoding="utf-8")
         try:
             self._lock()
             self.f.seek(0)
-            line = "\n"
+            line, cut = "\n", []
             for line in self.f:
+                text = line.strip("\ufeff\r\n")  # a text editor may have added these
                 try:
-                    e = json.loads(line)
+                    e = json.loads(text)
                     self.entries.setdefault(e["id"], {}).update(e)
                 except (ValueError, KeyError, TypeError):
                     start = '{"id": "'
-                    if not line.startswith(start) and not start.startswith(line.strip()):
+                    if not text.startswith(start) and not start.startswith(text):
                         raise Problem(f"{path} isn't an undo record made by this tool.") from None
-                    # Otherwise it was cut short by a crash; the lines before it say what to check.
+                    if text:
+                        cut.append(text[len(start):].split('"')[0])
             if not line.endswith("\n"):
                 self.f.write("\n")
-            if any(not {"state", "org", "action", "lead", "deal"} <= set(e) for e in self.entries.values()):
-                raise Problem(f"{path} is missing lines, so it can't be used.")
-            if any(e["org"] != org for e in self.entries.values()):
+            if any(e.get("org", org) != org for e in self.entries.values()):
                 raise Problem(f"{path} belongs to another Salesforce org. Use --undo-file with a new name.")
+            # A crash can cut a line short. If the write it belongs to is still known, the rest is worked out by looking.
+            self.damaged = sum(not c or not any(str(i).startswith(c) for i in self.entries) for c in cut)
+            for eid in [i for i, e in self.entries.items() if not sound(e)]:
+                del self.entries[eid]
+                self.damaged += 1
+            if self.damaged:
+                print(f"{self.damaged} {'record' if self.damaged == 1 else 'records'} in {path} can't be read, so a write may be "
+                      "missing from it. Check the deals you approved by hand.")
             if new:
                 sync_folder(path)
         except BaseException:
@@ -694,6 +702,22 @@ class UndoLog:
 
     def close(self):
         self.f.close()
+
+
+def sound(e):
+    """Whether everything the tool needs from an undo record is there and makes sense."""
+    ids = {"org": "Organization", "user": "User", "lead": "Lead", "deal": "Opportunity"}
+    ended = e.get("state") in ("done", "undone")
+    if e.get("action") == "attach" or ended:
+        ids["contact"] = "Contact"
+    if e.get("action") == "attach" and ended:
+        ids["role"] = "OpportunityContactRole"
+    try:
+        return (e["state"] in ("writing", "done", "not written", "undone") and e["action"] in ("attach", "convert")
+                and all(e[k] and e[k] == full_id(e[k], kind) for k, kind in ids.items())
+                and dt.datetime.fromisoformat(e["at"]).tzinfo is not None)
+    except (KeyError, TypeError, ValueError):
+        return False
 
 
 def landed(sf, entry):
@@ -869,7 +893,7 @@ def cmd_apply(args):
         if log.settle(sf, me["user"]):
             print("Nothing was written.")
             return 1
-        return apply_rows(sf, log, me["user"], approved, status)
+        return apply_rows(sf, log, me["user"], approved, status) or int(log.damaged > 0)
     finally:
         log.close()
 
@@ -919,8 +943,6 @@ def find_role(sf, role):
 
 def undo_one(sf, e):
     """Take one person off a deal again. Returns what happened, as a kind to count and words to print."""
-    if not full_id(e.get("role"), "OpportunityContactRole"):
-        raise Problem("The undo record for this one is damaged.")
     now = find_role(sf, e["role"])
     if not now:
         return "already gone", "already gone"
@@ -969,9 +991,11 @@ def cmd_undo(args):
         log.close()
     if count:
         print(", ".join(f"{count[k]} {k}" for k in ("removed", "already gone", "left for you", "not done")) + ".")
-    elif not unknown:
+    elif not log.entries and not log.damaged:
+        print(f"{args.file} has no writes in it, so there is nothing to undo.")
+    elif not unknown and not log.damaged:
         print("Nothing left to undo.")
-    return 1 if count["not done"] or count["left for you"] or unknown else 0
+    return 1 if count["not done"] or count["left for you"] or unknown or log.damaged else 0
 
 
 # --- command line --------------------------------------------------------------------------------------------

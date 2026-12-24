@@ -104,6 +104,9 @@ for a contact role on that deal, for that contact, by the same user. If there is
 marked `found`: the person is on the deal, so nothing is written again. But the token belongs to a person, who could
 have added the role by hand, so `found` is not proof that the tool made it.
 
+A line cut short by a crash is fine as long as the write it belongs to is still known. Any other record that can't
+be read is counted and said, the rest is still used, and the exit code is 1, because a write may be missing.
+
 A write is never retried by itself. When a write gets no clear answer, the tool looks for the change in Salesforce.
 "No clear answer" is a dropped connection, a timeout, any 5xx, an answer that can't be read, or any SOAP fault
 except the few that come before any work is done, such as an expired token. An error message that can be read is not

@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 from unittest import mock
@@ -161,6 +162,75 @@ class UndoTests(UndoCase):
         self.assertEqual((self.code, len(self.roles())), (0, 2))
         self.undo()
         self.assertEqual((self.code, len(self.roles())), (0, 1))
+
+
+class DamagedFileTests(UndoCase):
+    """A line that can't be read may be a write that nobody will hear about, so it's always said and never exit 0."""
+
+    def lines(self):
+        with open(self.path("undo.jsonl"), encoding="utf-8-sig") as f:
+            return f.read().splitlines()
+
+    def two_people(self):
+        self.approve((self.lead, self.deal), (self.add_lead("Bo", "bo@acme.com", "Acme"), self.deal))
+        self.add_contact("Bo", "bo@acme.com")
+        self.approve(*[(r["lead_id"], r["deal_id"]) for r in self.read_csv("plan.csv")])
+        self.apply()
+        self.whole = self.lines()
+        self.first = [i for i, x in enumerate(self.whole) if json.loads(x)["id"] == json.loads(self.whole[0])["id"]]
+
+    def damaged(self, lines, left):
+        with open(self.path("undo.jsonl"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+        self.undo()
+        self.assertEqual((self.code, len(self.roles())), (1, left), self.out)
+        self.assertIn("can't be read", self.out)
+        self.assertIn("undo.jsonl", self.out)
+
+    def test_every_line_of_a_write_cut_short(self):
+        self.two_people()
+        self.damaged([x[:20] if i in self.first else x for i, x in enumerate(self.whole)], left=2)  # theirs and the lost one
+        self.undo()
+        self.assertEqual(self.code, 1)
+        self.assertNotIn("Nothing left", self.out)
+
+    def test_the_first_line_of_a_write_gone(self):
+        self.two_people()
+        self.damaged(self.whole[1:], left=2)
+
+    def test_a_value_that_makes_no_sense(self):
+        for key, value in (("state", "odd"), ("state", 5), ("user", None), ("user", "x"), ("contact", None), ("contact", 5), ("role", 5),
+                           ("role", "x"), ("action", "delete"), ("at", "yesterday"), ("at", "2026-12-24"), ("deal", ["a"]), ("lead", "")):
+            with self.subTest(key=key, value=value):
+                for role in [r["Id"] for r in self.roles() if r["Id"] != self.theirs]:
+                    del self.org.tables["OpportunityContactRole"][role]
+                if os.path.exists(self.path("undo.jsonl")):
+                    os.unlink(self.path("undo.jsonl"))
+                self.applied()
+                lines = [json.dumps({**json.loads(x), key: value}) for x in self.lines()]
+                self.damaged(lines, left=2)
+
+    def test_a_file_saved_by_a_text_editor_still_works(self):
+        self.applied()
+        with open(self.path("undo.jsonl"), encoding="utf-8") as f:
+            text = f.read()
+        with open(self.path("undo.jsonl"), "w", encoding="utf-8-sig", newline="\r\n") as f:
+            f.write(text)
+        self.undo()
+        self.assertEqual((self.code, self.made()), (0, None), self.out)
+
+    def test_a_file_with_no_writes_in_it(self):
+        open(self.path("undo.jsonl"), "w").close()
+        self.assertIn("no writes", self.undo())
+        self.assertEqual(self.code, 0)
+
+    def test_apply_says_so_and_still_does_the_row(self):
+        self.approve()
+        with open(self.path("undo.jsonl"), "w") as f:
+            f.write('{"id": "12345\n')
+        self.apply()
+        self.assertEqual((self.code, len(self.fake.writes)), (1, 1), self.out)
+        self.assertIn("can't be read", self.out)
 
 
 class BadFileTests(UndoCase):
