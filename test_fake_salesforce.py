@@ -123,5 +123,62 @@ class ContactRoleTests(FakeCase):
         self.assertEqual([w[0] for w in self.sf.writes], ["POST"])
 
 
+class ConvertLeadTests(FakeCase):
+    """What a developer org did on API 68.0: a lead converted into an existing account and deal."""
+
+    def setUp(self):
+        super().setUp()
+        self.acct = self.org.add("Account", Name="Acme")
+        self.deal = self.org.add("Opportunity", Name="Acme deal", AccountId=self.acct, StageName="Proposal", Amount=5.0)
+        self.lead = self.org.add("Lead", Name="Ann Lee", Email="ann@acme.com", Company="Acme", LeadSource="Demo Request")
+
+    def soap(self, inner, token=None):
+        body = ('<?xml version="1.0"?><e:Envelope xmlns:e="http://schemas.xmlsoap.org/soap/envelope/" '
+                'xmlns="urn:partner.soap.sforce.com"><e:Header><SessionHeader><sessionId>'
+                f'{token or self.org.token}</sessionId></SessionHeader></e:Header><e:Body>{inner}</e:Body></e:Envelope>')
+        return self.call("POST", "/services/Soap/u/68.0", body,
+                         headers={"Content-Type": "text/xml", "SOAPAction": "convertLead"})
+
+    def convert(self, status="Qualified", deal=None, **kw):
+        return self.soap(f"<convertLead><leadConverts><accountId>{self.acct}</accountId><convertedStatus>{status}"
+                         "</convertedStatus><doNotCreateOpportunity>false</doNotCreateOpportunity>"
+                         f"<leadId>{self.lead}</leadId><opportunityId>{deal or self.deal}</opportunityId>"
+                         "</leadConverts></convertLead>", **kw)
+
+    def test_converts_into_the_existing_deal(self):
+        status, body = self.convert()
+        self.assertEqual(status, 200)
+        self.assertIn("<success>true</success>", body)
+        lead = self.org.get("Lead", self.lead)
+        self.assertEqual((lead["IsConverted"], lead["ConvertedOpportunityId"]), (True, self.deal))
+        self.assertEqual(len(self.org.all("Opportunity")), 1)
+        role, = self.org.all("OpportunityContactRole")
+        self.assertEqual((role["ContactId"], role["Role"], role["IsPrimary"]), (lead["ConvertedContactId"], None, False))
+        self.assertEqual(self.org.get("Opportunity", self.deal)["LeadSource"], "Demo Request")
+
+    def test_a_filled_lead_source_is_kept(self):
+        self.org.get("Opportunity", self.deal)["LeadSource"] = "Webinar"
+        self.convert()
+        self.assertEqual(self.org.get("Opportunity", self.deal)["LeadSource"], "Webinar")
+
+    def test_second_conversion_and_wrong_status_fail_inside_a_200(self):
+        self.assertIn("INVALID_STATUS", self.convert(status="Open")[1])
+        self.convert()
+        status, body = self.convert()
+        self.assertEqual(status, 200)
+        self.assertIn("<success>false</success>", body)
+        self.assertIn("CANNOT_UPDATE_CONVERTED_LEAD", body)
+
+    def test_bad_session_is_a_fault(self):
+        status, body = self.convert(token="nope")
+        self.assertEqual(status, 500)
+        self.assertIn("<faultcode>sf:INVALID_SESSION_ID</faultcode>", body)
+
+    def test_user_info_names_the_org(self):
+        _, body = self.soap("<getUserInfo/>")
+        self.assertIn(f"<organizationId>{self.org.id}</organizationId>", body)
+        self.assertIn(f"<userId>{self.org.user_id}</userId>", body)
+
+
 if __name__ == "__main__":
     unittest.main()

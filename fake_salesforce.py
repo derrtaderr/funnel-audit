@@ -10,9 +10,13 @@ import re
 import socket
 import threading
 import urllib.parse
+import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from xml.sax.saxutils import escape
 
 API = "/services/data/v68.0"
+SOAP = "/services/Soap/u/68.0"
+NS = "urn:partner.soap.sforce.com"
 PREFIX = {"Account": "001", "Contact": "003", "User": "005", "Opportunity": "006", "Lead": "00Q",
           "OpportunityContactRole": "00K", "Organization": "00D", "LeadStatus": "01J"}
 STAMPS = {"CreatedDate": None, "CreatedById": None}
@@ -251,6 +255,11 @@ def fold(v):
     return v.lower() if isinstance(v, str) else v
 
 
+def envelope(name, result):
+    return ('<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org/soap/'
+            f'envelope/" xmlns="{NS}"><soapenv:Body><{name}><result>{result}</result></{name}></soapenv:Body></soapenv:Envelope>')
+
+
 # --- the server ----------------------------------------------------------------------------------------------
 
 class Handler(BaseHTTPRequestHandler):
@@ -269,6 +278,10 @@ class Handler(BaseHTTPRequestHandler):
         fake = self.server.fake
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode()
+        if self.path == SOAP:
+            with fake.lock:
+                status, out = fake.soap(body)
+            return self.reply(status, out, "text/xml; charset=UTF-8")
         with fake.lock:
             try:
                 if self.headers.get("Authorization") != f"Bearer {fake.org.token}":
@@ -328,6 +341,53 @@ class FakeSalesforce:
                 raise ApiError(404, "ENTITY_IS_DELETED", "entity is deleted")
             return 204, ""
         raise ApiError(404, "NOT_FOUND", "The requested resource does not exist")
+
+    def soap(self, body):
+        root = ET.fromstring(body)
+        try:
+            if root.findtext(f".//{{{NS}}}sessionId") != self.org.token:
+                raise ApiError(500, "INVALID_SESSION_ID", "INVALID_SESSION_ID: Invalid Session ID found in SessionHeader")
+            if root.find(f".//{{{NS}}}getUserInfo") is not None:
+                return 200, envelope("getUserInfoResponse", f"<organizationId>{self.org.id}</organizationId>"
+                                     f"<organizationName>{escape(self.org.name)}</organizationName>"
+                                     f"<userId>{self.org.user_id}</userId>")
+            ask = {el.tag.split("}")[1]: (el.text or "") for el in root.find(f".//{{{NS}}}leadConverts")}
+        except ApiError as e:
+            return e.status, ('<?xml version="1.0" encoding="UTF-8"?><soapenv:Envelope xmlns:soapenv="http://schemas.xmlsoap.org'
+                              f'/soap/envelope/" xmlns:sf="urn:fault.partner.soap.sforce.com"><soapenv:Body><soapenv:Fault>'
+                              f"<faultcode>sf:{e.code}</faultcode><faultstring>{escape(e.message)}</faultstring>"
+                              "</soapenv:Fault></soapenv:Body></soapenv:Envelope>")
+        self.writes.append(("convertLead", SOAP, body))
+        try:
+            contact, deal = self.convert(ask)
+        except ApiError as e:
+            fields = "".join(f"<fields>{escape(f)}</fields>" for f in e.fields)
+            return 200, envelope("convertLeadResponse", f"<errors>{fields}<message>{escape(e.message)}</message><statusCode>"
+                                 f"{e.code}</statusCode></errors><leadId>{escape(ask['leadId'])}</leadId><success>false</success>")
+        return 200, envelope("convertLeadResponse", f"<accountId>{ask['accountId']}</accountId><contactId>{contact}</contactId>"
+                             f"<leadId>{ask['leadId']}</leadId><opportunityId>{deal}</opportunityId><success>true</success>")
+
+    def convert(self, ask):
+        org, lead = self.org, self.org.get("Lead", ask["leadId"])
+        if not lead:
+            raise ApiError(200, "INVALID_CROSS_REFERENCE_KEY", "invalid cross reference id")
+        if lead["IsConverted"]:
+            raise ApiError(200, "CANNOT_UPDATE_CONVERTED_LEAD", "cannot reference converted lead")
+        if not any(s["MasterLabel"] == ask["convertedStatus"] and s["IsConverted"] for s in org.all("LeadStatus")):
+            raise ApiError(200, "INVALID_STATUS", f"invalid convertedStatus: {ask['convertedStatus']}")
+        deal = ask.get("opportunityId")
+        if deal and (org.get("Opportunity", deal) or {}).get("AccountId") != ask["accountId"]:
+            raise ApiError(200, "INVALID_CROSS_REFERENCE_KEY", "opportunity is not on that account")
+        if not deal and ask["doNotCreateOpportunity"] == "false":
+            deal = org.add("Opportunity", Name=lead["Company"], AccountId=ask["accountId"])
+        contact = org.add("Contact", Name=lead["Name"], Email=lead["Email"], AccountId=ask["accountId"])
+        if deal:
+            org.add("OpportunityContactRole", OpportunityId=deal, ContactId=contact)
+            row = org.get("Opportunity", deal)
+            row["LeadSource"] = row["LeadSource"] or lead["LeadSource"]
+        lead.update(IsConverted=True, Status=ask["convertedStatus"], ConvertedAccountId=ask["accountId"],
+                    ConvertedContactId=contact, ConvertedOpportunityId=deal)
+        return contact, deal
 
     def add_role(self, values):
         for field, kind in (("OpportunityId", "Opportunity"), ("ContactId", "Contact")):
