@@ -254,6 +254,7 @@ class ChangedSinceThePlanTests(ApplyCase):
                 self.approve()
                 role = self.attach(bo)
                 self.refused("now on the deal: Bo Diaz (bo@gmail.com)", "Run plan again")
+                self.assertNotIn("the people on the deal were", self.out)
                 self.approve()
                 del self.org.tables["OpportunityContactRole"][role]
                 self.refused(f"no longer on the deal: {bo}")
@@ -298,6 +299,22 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.assertIn("Bo Ray", self.approve(*pairs)[1]["on_deal"])  # Bo's row is skipped now, with a yes in it
         self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
+    def test_someone_our_row_put_elsewhere_or_that_was_undone_is_a_change_here(self):
+        bo = self.add_contact("Bo Ray", "bo@acme.com")
+        other = self.add_deal("Globex", self.org.add("Account", Name="Globex"))
+        for deal in (other, self.deal):
+            with self.subTest(same_deal=deal == self.deal):
+                self.org.get("Contact", bo)["AccountId"] = self.org.get("Opportunity", deal)["AccountId"]
+                self.approve((self.add_lead("Bo Ray", "bo@acme.com", "Acme"), deal), (self.lead, self.deal))
+                self.apply()
+                self.assertIn("1 written", self.out)
+                if deal == self.deal:
+                    self.assertEqual(self.run_cmd("undo", self.path("undo.jsonl"))[0], 0)
+                role = self.attach(bo)
+                self.refused("now on the deal: Bo Ray")
+                del self.org.tables["OpportunityContactRole"][role]
+                self.org.tables["OpportunityContactRole"].clear()
 
     def test_people_another_plan_put_on_the_deal_are_a_change(self):
         self.add_contact("Bo Ray", "bo@acme.com")

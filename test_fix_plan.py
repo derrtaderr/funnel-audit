@@ -338,7 +338,8 @@ class SamePersonOtherEmailTests(PlanCase):
 
     def test_same_last_name_on_the_deal(self):
         for lead, name in (("Ann Lee", "A. Lee"), ("Ann Lee", "Annie Lee"), ("Ann Lee", "Bob LEE"), ("Ann Lee", "Lee"),
-                           ("Ann Lee Jr.", "Ann M Lee"), ("Ann Lee", "Bob Lee III"), ("Mar\u00eda Garc\u00eda L\u00f3pez", "Maria Garcia"),
+                           ("Ann Lee Jr.", "Ann M Lee"), ("Ann Lee", "Bob Lee III"), ("Ann Lee Jr", "Bob Lee III"),
+                           ("Ann G\u00fcng\u00f6r", "Bob Gungor"), ("Mar\u00eda Garc\u00eda L\u00f3pez", "Maria Garcia"),
                            ("Ann Smith-Jones", "Ann Jones"), ("Ann O'Brien", "Bob O Brien"), ("Ann De Luca", "Bob DeLuca")):
             with self.subTest(lead=lead, name=name):
                 self.org.tables["OpportunityContactRole"].clear()
@@ -362,6 +363,14 @@ class SamePersonOtherEmailTests(PlanCase):
         self.looked_at(hidden, "can't read", "may be this person", "second contact")
         self.add_contact("Ann Lee", "ANN@acme.com")
         self.looked_at(hidden, "can't read", "on the deal twice", action="attach")
+
+    def test_what_only_looks_like_a_shared_last_name_is_no_reason(self):
+        for lead, name in (("Ann Ray Jr", "Bob Lee Jr"), ("Ann O'Brien", "Bob Brien")):
+            with self.subTest(lead=lead, name=name):
+                self.org.tables["OpportunityContactRole"].clear()
+                self.org.get("Lead", self.lead)["Name"] = lead
+                self.attach(self.add_contact(name, None))
+                self.assertEqual(self.plan()[0]["status"], "proposed")
 
     def test_names_with_nothing_to_compare_are_not_the_same(self):
         self.org.get("Lead", self.lead)["Name"] = "."
