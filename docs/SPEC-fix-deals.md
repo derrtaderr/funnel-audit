@@ -123,7 +123,9 @@ and a link to the deal, and left for a person. If someone has given it a role si
 not undoable.
 
 **9. Checking the write.** "Verified" means the person was read back on the deal, and the deal's owner, stage
-and amount are what they were before. If automation in the org changed one of them, the row says so. If the person
+and amount are what they were before. A write that got no clear answer and was found by looking is counted as "found",
+not "written", because someone may have done it by hand. If automation in the org changed one of them, the row says
+so. If the person
 is on the deal more than once, by the same contact or by two contacts with one email, the row says so and a person
 removes the extra one.
 

@@ -640,7 +640,7 @@ class UndoLog:
         Returns how many are still unknown. Each of those is printed with what to do about it.
         """
         open_ones = [i for i, e in self.entries.items() if e["state"] == "writing"]
-        unknown = 0
+        count = Counter()
         for eid in open_ones:
             e, found, why = self.entries[eid], None, None
             over = dt.datetime.fromisoformat(e["at"]) + dt.timedelta(seconds=WAIT)
@@ -657,13 +657,15 @@ class UndoLog:
                     why = ("An earlier run got no clear answer, and you can't see any contact roles, so there is no telling. "
                            f"Run it again as a user who can. {by_hand}")
             if why:
-                unknown += 1
+                count["unknown"] += 1
                 print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why}")
             else:
+                count["found" if found else "not written"] += 1
                 self.write(eid, **(found or {"state": "not written"}))
-        if len(open_ones) > unknown:
-            print(f"Checked {len(open_ones) - unknown} unfinished from an earlier run and completed the undo record.")
-        return unknown
+        if open_ones:
+            print(f"An earlier run left {len(open_ones)} unfinished: {count['found']} found in Salesforce, "
+                  f"{count['not written']} not written, {count['unknown']} unknown.")
+        return count["unknown"]
 
     def close(self):
         self.f.close()
@@ -803,6 +805,9 @@ def apply_row(sf, log, user, row, status):
         wrong = [str(e).rstrip(".")]
     if wrong:
         return "not verified", f"WRITTEN BUT NOT VERIFIED: {'; '.join(wrong)}."
+    if done.get("found"):
+        return "found", (f"{live['action']}ed, found by looking because Salesforce gave no clear answer"
+                         + ("" if live["action"] == "convert" else ". Someone may have added it by hand, so undo will leave it to you"))
     log.write(entry, verified=True)
     return "written", f"{live['action']}ed and verified"
 
@@ -843,6 +848,9 @@ def cmd_apply(args):
         log.close()
 
 
+KINDS = ("written", "found", "not verified", "unknown", "already done", "waiting", "not done")
+
+
 def apply_rows(sf, log, user, approved, status):
     deals = {}
     for row in approved:
@@ -868,10 +876,10 @@ def apply_rows(sf, log, user, approved, status):
             left = len(approved) - i - 1
             print(f"Stopped here. {left} {'row was' if left == 1 else 'rows were'} not tried.")
             break
-    print(", ".join(f"{count[k]} {k}" for k in ("written", "not verified", "unknown", "already done", "waiting", "not done")) + ".")
-    if count["written"] or count["not verified"] or count["unknown"]:
+    print(", ".join(f"{count[k]} {k}" for k in KINDS) + ".")
+    if sum(count[k] for k in KINDS[:4]):
         print(f"Undo record: {log.path}")
-    if count["written"] or count["not verified"]:
+    if sum(count[k] for k in KINDS[:3]):
         print("Run export and the report again to see the change.")
     return 1 if count["not done"] or count["not verified"] or count["unknown"] else 0
 

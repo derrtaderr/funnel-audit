@@ -281,7 +281,7 @@ class FailureTests(ApplyCase):
     def test_the_summary_counts_every_kind(self):
         self.approve(*self.pairs)
         self.attach(self.bo)
-        self.assertIn("1 written, 0 not verified, 0 unknown, 1 already done, 0 waiting, 0 not done", self.apply())
+        self.assertIn("1 written, 0 found, 0 not verified, 0 unknown, 1 already done, 0 waiting, 0 not done", self.apply())
 
 
 class UndoRecordTests(ApplyCase):
@@ -523,6 +523,29 @@ class CrashTests(ApplyCase):
         self.apply()
         self.assertEqual((self.code, len(self.fake.writes), len(self.roles())), (0, 1, 1), self.out)
         self.assertEqual(list(self.last_state().values()), ["done"])
+
+    def test_a_write_found_by_looking_is_counted_as_found_not_as_verified(self):
+        self.approve()
+        self.fake.drop_next("POST")
+        self.assertIn("1 found", self.apply())
+        self.assertIn("0 written", self.out)
+        self.assertIn("undo will leave it to you", self.out)
+        self.assertNotIn(True, [e.get("verified") for e in self.log()])
+
+    def test_the_next_run_says_what_it_found(self):
+        self.approve()
+        self.die_after_the_write()
+        self.assertIn("1 found in Salesforce, 0 not written", self.apply())
+
+    def test_every_person_put_on_a_deal_has_one_done_line(self):
+        bo = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
+        self.add_contact("Bo Ray", "bo@acme.com")
+        self.approve((self.lead, self.deal), (bo, self.deal))
+        self.die_after_the_write()
+        self.apply()
+        self.apply()
+        with open(self.path("undo.jsonl")) as f:
+            self.assertEqual((f.read().count('"state": "done"'), len(self.roles())), (2, 2))
 
     def test_no_answer_and_nothing_landed(self):
         self.approve()

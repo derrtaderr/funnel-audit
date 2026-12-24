@@ -24,6 +24,22 @@ The first `apply` that ends with at least one verified row. The undo record hold
 grep -c '"verified": true' undo.jsonl
 ```
 
+## People put on a deal
+
+Verified rows miss some. A write whose answer was lost, or that a crash cut off, is found later and never gets a
+`verified` line. Every write that happened has exactly one `done` line, so count those and take off the undone ones:
+
+```bash
+grep -c '"state": "done"' undo.jsonl
+grep -c '"state": "undone"' undo.jsonl
+```
+
+How many of them were only found by looking, so someone may have added them by hand:
+
+```bash
+grep -c '"found": true' undo.jsonl
+```
+
 ## The number it is meant to move
 
 Section 6 of the report: hand-raisers on a deal, and hand-raisers left off a live deal, before and after. The
@@ -41,5 +57,6 @@ tell us, for example in an issue. Clones and stars don't show use.
 | Row | Where | Tested by |
 |---|---|---|
 | `verified` in the undo record | `apply` | `test_fix_apply.UndoRecordTests` |
+| `done`, `undone` and `found` in the undo record | `apply` and `undo` | `test_fix_apply.CrashTests` |
 | Counts on the last line of `apply` | `apply` | `test_fix_apply.FailureTests` |
 | Section 6 before and after | the report | `test_demo.DemoTests` |

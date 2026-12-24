@@ -38,6 +38,7 @@ success_window: the first apply ends with at least one verified row, and the nex
 | Nobody to fix | "Nobody in these lists, so there is nothing to approve." |
 | Nothing approved | "No rows are approved, so nothing was written." |
 | Written | "attached and verified" or "converted and verified" |
+| Found | The write got no clear answer, but the person is on the deal. Undo will leave an attached one to you |
 | Waiting | A conversion without `--convert-leads`, and the flag to add |
 | Already done | A second run, or someone fixed it by hand |
 | Not done | One plain reason, and the other rows still run |
