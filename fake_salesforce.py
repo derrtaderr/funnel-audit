@@ -9,6 +9,7 @@ import json
 import re
 import socket
 import threading
+import time
 import urllib.parse
 import xml.etree.ElementTree as ET
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -266,18 +267,31 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, kind="application/json"):
+    def reply(self, status, body, kind="application/json", headers=None):
         data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(data)))
+        for k, v in (headers or {}).items():
+            self.send_header(k, v)
         self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.wfile.write(data)
+        except OSError:
+            pass  # the caller stopped waiting
 
     def handle_one(self):
         fake = self.server.fake
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode()
+        fake.hits += 1
+        if fake.delay:
+            time.sleep(fake.delay)
+        kind = "SOAP" if self.path == SOAP else self.command
+        for i, (want, status, out, headers) in enumerate(fake.canned):
+            if want == kind:
+                del fake.canned[i]
+                return self.reply(status, out, headers=headers)
         if self.path == SOAP:
             with fake.lock:
                 status, out = fake.soap(body)
@@ -310,11 +324,16 @@ class FakeSalesforce:
     def __init__(self, org, port=0):
         self.org, self.page_size, self.cursors, self.lock = org, 2000, {}, threading.Lock()
         self.writes = []
+        self.hits, self.delay, self.canned = 0, 0, []
         self.server = Server(("127.0.0.1", port), Handler)
         self.server.fake = self
         self.url = f"http://127.0.0.1:{self.server.server_port}"
         self.thread = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
         self.thread.start()
+
+    def answer_next(self, kind, status, body, headers=None):
+        """Give this answer to the next GET, POST, DELETE or SOAP call instead of doing the work."""
+        self.canned.append((kind, status, body, headers))
 
     def close(self):
         self.server.shutdown()

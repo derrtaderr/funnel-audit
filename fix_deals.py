@@ -3,9 +3,12 @@
 
 Standard library only. Unlike funnel_audit.py, this script connects to Salesforce.
 """
+import http.client
 import json
 import os
 import re
+import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -15,27 +18,94 @@ LOCAL = ("127.0.0.1", "localhost", "::1")
 
 
 class SalesforceError(Exception):
-    """Something Salesforce, or the connection to it, would not do. The text is ready to show a person."""
+    """Something Salesforce, or the connection to it, would not do. The text is ready to show a person.
+
+    stop:   every later call would fail the same way, so end the run.
+    unsure: no answer came back, so a write may or may not have happened.
+    """
+
+    def __init__(self, text, stop=False, unsure=False):
+        super().__init__(clean(text))
+        self.stop, self.unsure = stop, unsure
+
+
+def clean(text):
+    """One line, without control or invisible characters, so CRM text can't touch the terminal."""
+    text = re.sub(r"\s+", " ", str(text))
+    return "".join(c for c in text if unicodedata.category(c)[0] != "C").strip()
+
+
+def explain(code, message, fields=()):
+    """Turn a Salesforce error into one plain line."""
+    named = ", ".join(fields)
+    if code in ("INVALID_SESSION_ID", "INVALID_AUTH_HEADER"):
+        return SalesforceError("Your Salesforce access token has expired or isn't valid. Get a new one and set "
+                               "SF_ACCESS_TOKEN again.", stop=True)
+    if code == "REQUEST_LIMIT_EXCEEDED":
+        return SalesforceError("Salesforce's request limit for your org is used up for now. Try again later.", stop=True)
+    if code == "REQUIRED_FIELD_MISSING":
+        return SalesforceError(f"Your org has a required field this tool doesn't fill: {named or message}. "
+                               "Do this one by hand in Salesforce.")
+    if code == "FIELD_CUSTOM_VALIDATION_EXCEPTION":
+        return SalesforceError(f"A validation rule in your org blocked this: {message}")
+    if code in ("INVALID_FIELD", "INVALID_TYPE") or code.startswith(("INSUFFICIENT_ACCESS", "API_DISABLED")):
+        return SalesforceError(f"Your Salesforce user is missing a permission this needs. Salesforce said: {message}")
+    return SalesforceError(f"Salesforce refused this ({code}): {message}")
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Following a redirect would send the token to another address."""
+
+    def redirect_request(self, *args):
+        return None
 
 
 class Salesforce:
     def __init__(self, url, token):
         self.url, self._token = url, token
-        self._open = urllib.request.build_opener().open
+        self._open = urllib.request.build_opener(NoRedirect).open
 
     def _send(self, method, path, body=None, headers=None):
         req = urllib.request.Request(self.url + path, data=body, method=method,
                                      headers={"Authorization": f"Bearer {self._token}", **(headers or {})})
-        with self._open(req, timeout=TIMEOUT) as r:
-            return r.read()
+        try:
+            with self._open(req, timeout=TIMEOUT) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            with e:
+                raise self._refusal(e.code, e.read()) from None
+        except TimeoutError:
+            raise SalesforceError("Salesforce didn't answer in time.", unsure=True) from None
+        except (OSError, http.client.HTTPException) as e:
+            if isinstance(getattr(e, "reason", None), TimeoutError):
+                raise SalesforceError("Salesforce didn't answer in time.", unsure=True) from None
+            raise SalesforceError(f"Couldn't reach Salesforce at {self.url}: {getattr(e, 'reason', None) or e}",
+                                  unsure=True) from None
+
+    @staticmethod
+    def _refusal(status, body):
+        if 300 <= status < 400:
+            return SalesforceError("Salesforce sent this request to another address. Check SF_INSTANCE_URL.", stop=True)
+        try:
+            first = json.loads(body)[0]
+            return explain(first["errorCode"], first.get("message") or "", first.get("fields") or ())
+        except (ValueError, LookupError, TypeError):
+            return SalesforceError(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=status >= 500)
 
     def query(self, soql):
         """Every row of a query, across all its pages."""
         path = f"/services/data/v{API}/query?" + urllib.parse.urlencode({"q": soql})
         while path:
-            page = json.loads(self._send("GET", path))
+            page = parsed(self._send("GET", path))
             yield from page["records"]
             path = page.get("nextRecordsUrl")
+
+
+def parsed(body):
+    try:
+        return json.loads(body)
+    except ValueError:
+        raise SalesforceError("Salesforce sent something that isn't an answer. Check SF_INSTANCE_URL.", unsure=True) from None
 
 
 def connect():

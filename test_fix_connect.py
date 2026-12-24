@@ -47,5 +47,82 @@ class QueryTests(FixCase):
         self.assertEqual([r["Name"] for r in rows], ["N0", "N1", "N2", "N3", "N4"])
 
 
+class PlainErrorTests(FixCase):
+    """Each failure a person can act on is one plain line."""
+
+    def said(self, status, body):
+        self.fake.answer_next("GET", status, body)
+        with self.assertRaises(fd.SalesforceError) as c:
+            list(fd.connect().query("SELECT Id FROM Account"))
+        text = str(c.exception)
+        self.assertNotIn("\n", text)
+        return text, c.exception
+
+    def error(self, code, message="", fields=()):
+        return [{"errorCode": code, "message": message, "fields": list(fields)}]
+
+    def test_expired_token_stops_the_run(self):
+        text, e = self.said(401, self.error("INVALID_SESSION_ID", "Session expired or invalid"))
+        self.assertIn("SF_ACCESS_TOKEN", text)
+        self.assertTrue(e.stop)
+
+    def test_rate_limit_stops_the_run(self):
+        text, e = self.said(403, self.error("REQUEST_LIMIT_EXCEEDED", "TotalRequests Limit exceeded."))
+        self.assertIn("request limit", text)
+        self.assertTrue(e.stop)
+
+    def test_missing_permission(self):
+        text, e = self.said(403, self.error("INSUFFICIENT_ACCESS_OR_READONLY", "insufficient access rights"))
+        self.assertIn("permission", text)
+        self.assertFalse(e.stop)
+
+    def test_hidden_field_is_a_permission_problem(self):
+        text, _ = self.said(400, self.error("INVALID_FIELD", "\nSELECT Amount\n  ^\nNo such column 'Amount' on entity 'Opportunity'."))
+        self.assertIn("permission", text)
+        self.assertIn("'Amount'", text)
+
+    def test_required_custom_field_is_named(self):
+        text, _ = self.said(400, self.error("REQUIRED_FIELD_MISSING", "Required fields are missing: [Region__c]", ["Region__c"]))
+        self.assertIn("required field", text)
+        self.assertIn("Region__c", text)
+
+    def test_validation_rule_keeps_the_orgs_own_words(self):
+        text, _ = self.said(400, self.error("FIELD_CUSTOM_VALIDATION_EXCEPTION", "Pick a buying role first"))
+        self.assertIn("validation rule", text)
+        self.assertIn("Pick a buying role first", text)
+
+    def test_other_errors_show_the_code(self):
+        self.assertIn("UNABLE_TO_LOCK_ROW", self.said(400, self.error("UNABLE_TO_LOCK_ROW", "unable to obtain lock"))[0])
+
+    def test_a_web_page_instead_of_an_answer(self):
+        self.assertIn("503", self.said(503, "<html>Down for maintenance</html>")[0])
+        self.assertIn("answer", self.said(200, "<html>Log in</html>")[0])
+
+    def test_control_characters_never_reach_the_terminal(self):
+        text, _ = self.said(400, self.error("FIELD_CUSTOM_VALIDATION_EXCEPTION", "bad\x1b[2J\u202egnp"))
+        self.assertNotRegex(text, "[\x00-\x1f\u202e]")
+
+
+class ConnectionTests(FixCase):
+    def query(self):
+        with self.assertRaises(fd.SalesforceError) as c:
+            list(fd.connect().query("SELECT Id FROM Account"))
+        return str(c.exception)
+
+    def test_nothing_listening(self):
+        self.fake.close()
+        self.assertIn("reach", self.query())
+
+    def test_a_slow_answer_is_given_up_on(self):
+        self.fake.delay = 1
+        with mock.patch.object(fd, "TIMEOUT", 0.1):
+            self.assertIn("in time", self.query())
+
+    def test_a_redirect_is_not_followed_so_the_token_stays_put(self):
+        self.fake.answer_next("GET", 302, "", {"Location": self.fake.url + "/elsewhere"})
+        self.assertIn("SF_INSTANCE_URL", self.query())
+        self.assertEqual(self.fake.hits, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
