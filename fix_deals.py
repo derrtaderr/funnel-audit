@@ -36,6 +36,7 @@ except ImportError:  # Windows
 
 API = "68.0"
 TIMEOUT = 60  # seconds to wait for one answer
+WAIT = 600  # seconds a write with no clear answer may still take. Salesforce ends any transaction by 10 minutes.
 # SOAP faults that come before any work is done. After any other fault, the write may have happened.
 CLEAN_FAULTS = ("INVALID_SESSION_ID", "REQUEST_LIMIT_EXCEEDED", "API_DISABLED_FOR_ORG", "API_CURRENTLY_DISABLED",
                 "INSUFFICIENT_ACCESS", "INSUFFICIENT_ACCESS_OR_READONLY", "UNSUPPORTED_API_VERSION")
@@ -56,6 +57,13 @@ class Problem(Exception):
     def __init__(self, text, stop=False, unsure=False):
         super().__init__(clean(text))
         self.stop, self.unsure = stop, unsure
+
+
+class Unknown(Problem):
+    """A write that may or may not have happened, or may still happen. Nothing more is written until that is settled."""
+
+    def __init__(self, text):
+        super().__init__(text, stop=True, unsure=True)
 
 
 def clean(text):
@@ -620,12 +628,25 @@ class UndoLog:
         return eid
 
     def settle(self, sf):
-        """Finish the records an earlier run left open, by looking at what Salesforce has now."""
+        """Finish the records an earlier run left open, by looking at what Salesforce has now.
+
+        Returns how many are still unknown. Each of those is printed with what to do about it.
+        """
         open_ones = [i for i, e in self.entries.items() if e["state"] == "writing"]
+        unknown = 0
         for eid in open_ones:
-            self.write(eid, **(landed(sf, self.entries[eid]) or {"state": "not written"}))
-        if open_ones:
-            print(f"Checked {len(open_ones)} unfinished from an earlier run and completed the undo record.")
+            e = self.entries[eid]
+            found = landed(sf, e)
+            over = dt.datetime.fromisoformat(e["at"]) + dt.timedelta(seconds=WAIT)
+            if not found and dt.datetime.now(dt.timezone.utc) < over:
+                unknown += 1
+                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. An earlier run got no clear answer, and the write may "
+                      f"still finish. Wait a few minutes, until {over.astimezone():%H:%M}, and run this again.")
+            else:
+                self.write(eid, **(found or {"state": "not written"}))
+        if len(open_ones) > unknown:
+            print(f"Checked {len(open_ones) - unknown} unfinished from an earlier run and completed the undo record.")
+        return unknown
 
     def close(self):
         self.f.close()
@@ -744,10 +765,11 @@ def apply_row(sf, log, user, row, status):
             raise
         try:
             done = landed(sf, log.entries[entry])
-        except Problem as p:
-            raise Problem(f"{e} It may or may not have been written. Run apply again to check.", stop=p.stop) from None
+        except Problem:
+            done = None
         if not done:
-            raise Problem(f"{e} It doesn't show in Salesforce. Run apply again to check and retry.") from None
+            raise Unknown(f"{e} The write may or may not have happened, and may still finish. "
+                          "Wait a few minutes and run apply again. It looks before it writes.") from None
     log.write(entry, **done)
     try:
         roles = roles_of(sf, log.entries[entry])
@@ -786,7 +808,9 @@ def cmd_apply(args):
     status = converted_status(sf, args.converted_status) if args.convert_leads else None
     log = UndoLog(args.undo_file or os.path.join(os.path.dirname(args.plan), "undo.jsonl"), me["org"])
     try:
-        log.settle(sf)
+        if log.settle(sf):
+            print("Nothing was written.")
+            return 1
         return apply_rows(sf, log, me["user"], approved, status)
     finally:
         log.close()
@@ -803,6 +827,8 @@ def apply_rows(sf, log, user, approved, status):
             if len(deals[row["lead_id"]]) > 1:
                 raise Problem(f"This person has {len(deals[row['lead_id']])} deals approved. Keep the yes on one of them.")
             kind, words = apply_row(sf, log, user, row, status)
+        except Unknown as e:
+            kind, words, stop = "unknown", f"UNKNOWN. {e}", True
         except Problem as e:
             kind, words, stop = "not done", f"NOT DONE. {e}", e.stop
         count[kind] += 1
@@ -811,11 +837,12 @@ def apply_rows(sf, log, user, approved, status):
             left = len(approved) - i - 1
             print(f"Stopped here. {left} {'row was' if left == 1 else 'rows were'} not tried.")
             break
-    print(", ".join(f"{count[k]} {k}" for k in ("written", "not verified", "already done", "waiting", "not done")) + ".")
-    if count["written"] or count["not verified"]:
+    print(", ".join(f"{count[k]} {k}" for k in ("written", "not verified", "unknown", "already done", "waiting", "not done")) + ".")
+    if count["written"] or count["not verified"] or count["unknown"]:
         print(f"Undo record: {log.path}")
+    if count["written"] or count["not verified"]:
         print("Run export and the report again to see the change.")
-    return 1 if count["not done"] or count["not verified"] else 0
+    return 1 if count["not done"] or count["not verified"] or count["unknown"] else 0
 
 
 # --- undo ----------------------------------------------------------------------------------------------------
@@ -851,7 +878,7 @@ def cmd_undo(args):
     sf = connect()
     log = UndoLog(args.file, sf.whoami()["org"])
     try:
-        log.settle(sf)
+        unknown = log.settle(sf)
         made = [(i, e) for i, e in log.entries.items() if e["state"] == "done"]
         count = Counter()
         for eid, e in made:
@@ -870,11 +897,11 @@ def cmd_undo(args):
                 break
     finally:
         log.close()
-    if not count:
+    if count:
+        print(", ".join(f"{count[k]} {k}" for k in ("removed", "already gone", "not done")) + ".")
+    elif not unknown:
         print("Nothing left to undo.")
-        return 0
-    print(", ".join(f"{count[k]} {k}" for k in ("removed", "already gone", "not done")) + ".")
-    return 1 if count["not done"] else 0
+    return 1 if count["not done"] or unknown else 0
 
 
 # --- command line --------------------------------------------------------------------------------------------

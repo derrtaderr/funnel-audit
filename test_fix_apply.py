@@ -27,6 +27,12 @@ class ApplyCase(PlanCase):
     def roles(self, deal=None):
         return [r for r in self.org.all("OpportunityContactRole") if r["OpportunityId"] == (deal or self.deal)]
 
+    def much_later(self):
+        """Pretend the wait after an unknown write is over."""
+        over = mock.patch.object(fd, "WAIT", 0)
+        over.start()
+        self.addCleanup(over.stop)
+
     def log(self):
         with open(self.path("undo.jsonl")) as f:
             return [json.loads(line) for line in f]
@@ -278,7 +284,7 @@ class FailureTests(ApplyCase):
     def test_the_summary_counts_every_kind(self):
         self.approve(*self.pairs)
         self.attach(self.bo)
-        self.assertIn("1 written, 0 not verified, 1 already done, 0 waiting, 0 not done", self.apply())
+        self.assertIn("1 written, 0 not verified, 0 unknown, 1 already done, 0 waiting, 0 not done", self.apply())
 
 
 class UndoRecordTests(ApplyCase):
@@ -442,6 +448,7 @@ class CrashTests(ApplyCase):
     def test_dying_before_the_write_is_picked_up_again(self):
         self.approve()
         self.die_in(fd.Salesforce, "attach")
+        self.much_later()
         self.apply()
         self.assertEqual((self.code, len(self.roles())), (0, 1))
         self.assertEqual(sorted(self.last_state().values()), ["done", "not written"])
@@ -450,6 +457,7 @@ class CrashTests(ApplyCase):
         self.approve()
         self.die_in(fd.Salesforce, "attach")
         self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=self.ann, CreatedById=self.org.new_id("User"))
+        self.much_later()
         self.apply()
         self.assertEqual((self.fake.writes, list(self.last_state().values())), ([], ["not written"]))
 
@@ -466,6 +474,7 @@ class CrashTests(ApplyCase):
         self.approve()
         self.die_in(fd.Salesforce, "convert", "--convert-leads")
         self.org.get("Lead", self.lead).update(IsConverted=True, ConvertedOpportunityId=self.org.new_id("Opportunity"))
+        self.much_later()
         self.apply("--convert-leads")
         self.assertEqual((self.fake.writes, list(self.last_state().values())), ([], ["not written"]))
 
@@ -491,8 +500,9 @@ class CrashTests(ApplyCase):
         self.fake.answer_next("POST", 503, "<html>busy</html>")
         self.apply()
         self.assertEqual((self.code, self.roles()), (1, []))
-        self.assertIn("Run apply again", self.out)
+        self.assertIn("Wait a few minutes", self.out)
         self.assertEqual(list(self.last_state().values()), ["writing"], "it could still land late")
+        self.much_later()
         self.apply()
         self.assertEqual((self.code, len(self.roles())), (0, 1))
 
@@ -502,7 +512,7 @@ class CrashTests(ApplyCase):
         self.fake.on_write = lambda: self.fake.answer_next("GET", 503, "busy")
         self.apply()
         self.assertEqual(self.code, 1)
-        self.assertIn("may or may not have been written", self.out)
+        self.assertIn("UNKNOWN", self.out)
         self.fake.on_write = lambda: None
         self.apply()
         self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1))
@@ -529,6 +539,54 @@ def rest_error(code="UNKNOWN_EXCEPTION"):
 def soap_fault(code="UNKNOWN_EXCEPTION"):
     return ('<e:Envelope xmlns:e="http://schemas.xmlsoap.org/soap/envelope/"><e:Body><e:Fault>'
             f"<faultcode>sf:{code}</faultcode><faultstring>{code}: oops</faultstring></e:Fault></e:Body></e:Envelope>")
+
+
+class UnknownWriteTests(ApplyCase):
+    """A write with no clear answer can still land later, so nothing more may be written until that is settled."""
+
+    def setUp(self):
+        super().setUp()
+        self.ann = self.add_contact("Ann Lee", "ann@acme.com")
+        self.bo = self.add_contact("Bo Ray", "bo@acme.com")
+        self.bo_lead = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
+
+    def test_the_run_stops_and_names_the_row(self):
+        self.approve((self.lead, self.deal), (self.bo_lead, self.deal))
+        self.fake.hold_next("POST")
+        self.apply()
+        self.assertEqual((self.code, self.roles()), (1, []))
+        for words in ("Ann Lee -> Acme renewal: UNKNOWN", "Wait a few minutes", "1 row was not tried", "1 unknown"):
+            self.assertIn(words, self.out)
+
+    def test_running_again_too_soon_writes_nothing(self):
+        self.approve((self.lead, self.deal), (self.bo_lead, self.deal))
+        self.fake.hold_next("POST")
+        self.apply()
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+        self.assertIn("may still finish", self.out)
+        self.fake.land()
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
+    def test_after_a_few_minutes_it_is_written_again(self):
+        self.approve()
+        self.fake.answer_next("POST", 503, "busy")
+        self.apply()
+        self.much_later()
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 1), self.out)
+        self.assertEqual([e["state"] for e in self.log() if "state" in e], ["writing", "not written", "writing", "done"])
+
+    def test_a_late_conversion_never_makes_a_second_contact(self):
+        self.org.tables["Contact"].clear()
+        self.approve()
+        self.fake.hold_next("convertLead")
+        self.apply("--convert-leads")
+        self.apply("--convert-leads")
+        self.fake.land()
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.org.all("Contact")), len(self.roles())), (0, 1, 1), self.out)
 
 
 class ErrorAfterTheWriteTests(ApplyCase):

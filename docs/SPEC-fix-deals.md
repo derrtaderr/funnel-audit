@@ -99,8 +99,15 @@ Only ids, no names or emails. If the program dies between the two, the next `app
 Salesforce. The person was not on the deal when the first line was written, so a contact role there now for that
 contact, created by the same user, is ours, and the record is finished. So a rerun never attaches twice.
 
-A write is never retried by itself. If the connection drops during a write, the tool reads the record to see
-whether the write landed.
+A write is never retried by itself. When a write gets no clear answer, the tool looks for the change in Salesforce.
+"No clear answer" is a dropped connection, a timeout, any 5xx, an answer that can't be read, or any SOAP fault
+except the few that come before any work is done, such as an expired token. An error message that can be read is not
+proof that nothing was written.
+
+If the change isn't there either, the row is `UNKNOWN` and the run stops, because the write can still finish after
+the tool has looked. Writing a second row for the same person then could put them on the deal twice. The next run
+looks again. It writes nothing until it finds the change or 10 minutes have passed since the write was sent.
+Salesforce ends any transaction by then.
 
 **8. Undo.** Deletes a contact role only if it is still the same deal, contact, role and primary flag as when
 it was made. If someone has given it a role since, it is in use and is left alone. Conversions are listed as
@@ -110,7 +117,8 @@ not undoable.
 and amount are what they were before. If automation in the org changed one of them, the row says so.
 
 **10. Failures.** One bad row doesn't stop the others. An expired token or a used-up request limit does, because
-every later row would fail too. Any refused, failed or unverified row makes the exit code 1.
+every later row would fail too. So does a write whose result is unknown. Any refused, failed, unknown or unverified
+row makes the exit code 1.
 
 **11. Safety of the text.** CSV cells from the CRM that a spreadsheet would run as a formula get a leading
 apostrophe. Everything put into a query or XML is escaped. Ids are checked for shape. Terminal control
@@ -131,8 +139,7 @@ characters from the CRM are removed before printing. The token is sent only to t
 
 ## Known limits
 
-- If Salesforce takes a write after it stopped answering, and only after the next run has looked, the person could
-  be attached twice. The script waits 60 seconds for an answer to make this unlikely.
+- A write that got no answer and finishes more than 10 minutes later could put the person on the deal twice.
 - Accounts that share a name are found by the longest word in the name, so "DataDog" and "Data Dog" are not
   seen as the same.
 - You see only what your Salesforce user can see. A duplicate contact hidden from you can't be warned about.

@@ -42,6 +42,7 @@ success_window: the first apply ends with at least one verified row, and the nex
 | Already done | A second run, or someone fixed it by hand |
 | Not done | One plain reason, and the other rows still run |
 | Written but not verified | What didn't look right when it was read back |
+| Unknown | The write got no clear answer and can't be found. The run stops and says to wait a few minutes |
 
 ## Recovery
 
@@ -50,7 +51,7 @@ success_window: the first apply ends with at least one verified row, and the nex
 | Token expired, or request limit used up | The run stops. Fix it, then run the same command again |
 | Facts changed since the plan | The row says what changed. Run `plan` again |
 | Wrong org, wrong file, damaged id | Refused before anything is written |
-| No answer to a write | Salesforce is checked. If it can't be, run `apply` again |
+| No clear answer to a write | Salesforce is checked. If the change isn't there, wait a few minutes and run `apply` again |
 | Stopped halfway | Run the same command again. The undo record is completed first |
 | The wrong person was attached | `undo` |
 | The wrong lead was converted | Can't be undone. The plan, the flag and the README all say so first |

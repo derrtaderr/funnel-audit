@@ -179,7 +179,9 @@ This takes off the people it attached. Conversions are listed, not reversed.
 - Send notification emails for a conversion. Automation in your own org can still send its own.
 - Attach someone who was already converted without the deal. It gives you the contact's id, and you add it by hand.
 
-If it stops halfway, run the same command again. It keeps a record on disk before each write, checks Salesforce for anything unfinished, and doesn't attach anyone twice. If any row fails, the others still run and the exit code is 1.
+If it stops halfway, run the same command again. It keeps a record on disk before each write and checks Salesforce for anything unfinished before it writes more. If any row fails, the others still run and the exit code is 1.
+
+If Salesforce gives no clear answer to a write and the change can't be found, the row says `UNKNOWN` and the run stops, because the write can still finish late. Wait a few minutes and run the same command again. It won't write anything until 10 minutes have passed or it finds the change.
 
 ### Using HubSpot?
 
