@@ -180,5 +180,43 @@ class ConvertLeadTests(FakeCase):
         self.assertIn(f"<userId>{self.org.user_id}</userId>", body)
 
 
+class AwkwardMomentTests(FakeCase):
+    """The ways a real org can leave a caller not knowing what happened."""
+
+    def setUp(self):
+        super().setUp()
+        acct = self.org.add("Account", Name="Acme")
+        self.deal = self.org.add("Opportunity", Name="Acme deal", AccountId=acct)
+        self.person = self.org.add("Contact", Name="Ann", AccountId=acct)
+        self.body = {"OpportunityId": self.deal, "ContactId": self.person}
+
+    def roles(self):
+        return self.org.all("OpportunityContactRole")
+
+    def test_a_write_can_land_after_the_caller_gave_up(self):
+        self.sf.hold_next("POST")
+        with self.assertRaises(OSError):
+            self.call("POST", ContactRoleTests.PATH, self.body)
+        self.assertEqual(self.roles(), [])
+        self.sf.land()
+        self.assertEqual(len(self.roles()), 1)
+
+    def test_a_write_can_land_and_still_answer_with_a_readable_error(self):
+        self.sf.break_after("POST", 500, [{"errorCode": "UNKNOWN_EXCEPTION", "message": "oops", "fields": []}])
+        status, body = self.call("POST", ContactRoleTests.PATH, self.body)
+        self.assertEqual((status, json.loads(body)[0]["errorCode"], len(self.roles())), (500, "UNKNOWN_EXCEPTION", 1))
+
+    def test_a_role_added_by_hand_looks_like_one_added_by_the_token(self):
+        self.call("POST", ContactRoleTests.PATH, self.body)
+        self.org.add("OpportunityContactRole", **self.body)
+        a, b = self.roles()
+        self.assertEqual({k for k in a if a[k] != b[k]} - {"CreatedDate"}, {"Id"})
+
+    def test_some_users_can_not_see_contact_roles(self):
+        self.org.add("OpportunityContactRole", **self.body)
+        self.org.hidden.add("OpportunityContactRole")
+        self.assertEqual(self.soql("SELECT Id FROM OpportunityContactRole")[1]["records"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

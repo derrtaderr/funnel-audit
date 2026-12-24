@@ -510,13 +510,8 @@ class CrashTests(ApplyCase):
     def test_a_conversion_with_no_answer(self):
         self.org.tables["Contact"].clear()
         self.approve()
-        real = fd.Salesforce.convert
-
-        def convert(sf, *a):
-            self.fake.drop_next("SOAP")
-            return real(sf, *a)
-        with mock.patch.object(fd.Salesforce, "convert", convert):
-            self.apply("--convert-leads")
+        self.fake.drop_next("convertLead")
+        self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.fake.writes), len(self.roles())), (0, 1, 1), self.out)
 
     def test_ctrl_c_is_one_plain_line(self):

@@ -64,6 +64,7 @@ class Org:
         self.id = self.new_id("Organization")
         self.user_id = self.new_id("User")
         self.name = "Demo Org"
+        self.hidden = set()  # kinds of record this user can't see
         self.add("LeadStatus", MasterLabel="Open", SortOrder=1)
         self.add("LeadStatus", MasterLabel="Qualified", SortOrder=2, IsConverted=True)
 
@@ -238,7 +239,7 @@ class Query:
         return lambda row: (fold(self.value(row, field)) == want) == (op == "=")
 
     def run(self):
-        rows = sorted((r for r in self.org.all(self.kind) if self.where(r)),
+        rows = sorted((r for r in self.org.all(self.kind) if self.kind not in self.org.hidden and self.where(r)),
                       key=lambda r: (str(self.value(r, self.order) or ""), r["Id"]))
         return [self.shape(r) for r in rows]
 
@@ -293,31 +294,36 @@ class Handler(BaseHTTPRequestHandler):
         fake.last_headers = self.headers
         if fake.delay:
             time.sleep(fake.delay)
-        kind = "SOAP" if self.path == SOAP else self.command
+        kind = self.command if self.path != SOAP else "convertLead" if "<convertLead>" in body else "SOAP"
         for i, (want, status, out, headers) in enumerate(fake.canned):
             if want == kind:
                 del fake.canned[i]
                 return self.reply(status, out, headers=headers)
-        if self.path == SOAP:
-            with fake.lock:
-                status, out = fake.soap(body)
-            if kind in fake.drops:
-                return self.hang_up(kind)
-            return self.reply(status, out, "text/xml; charset=UTF-8")
+        if kind in fake.holds:
+            fake.holds.remove(kind)
+            fake.held.append((self.command, self.path, body))
+            self.close_connection = True
+            return None
         with fake.lock:
-            try:
-                if self.headers.get("Authorization") != f"Bearer {fake.org.token}":
-                    raise ApiError(401, "INVALID_SESSION_ID", "Session expired or invalid")
-                status, out = fake.rest(self.command, self.path, body)
-            except ApiError as e:
-                status, out = e.status, [{"message": e.message, "errorCode": e.code, "fields": e.fields}]
+            status, out = self.work(body)
         if kind in fake.drops:
-            return self.hang_up(kind)
-        self.reply(status, out)
+            fake.drops.remove(kind)
+            self.close_connection = True
+            return None
+        if kind in fake.breaks:
+            status, out = fake.breaks.pop(kind)
+        return self.reply(status, out, "text/xml; charset=UTF-8" if self.path == SOAP else "application/json")
 
-    def hang_up(self, kind):
-        self.server.fake.drops.remove(kind)
-        self.close_connection = True
+    def work(self, body):
+        fake = self.server.fake
+        if self.path == SOAP:
+            return fake.soap(body)
+        try:
+            if self.headers.get("Authorization") != f"Bearer {fake.org.token}":
+                raise ApiError(401, "INVALID_SESSION_ID", "Session expired or invalid")
+            return fake.rest(self.command, self.path, body)
+        except ApiError as e:
+            return e.status, [{"message": e.message, "errorCode": e.code, "fields": e.fields}]
 
     do_GET = do_POST = do_DELETE = do_PATCH = handle_one
 
@@ -339,6 +345,7 @@ class FakeSalesforce:
         self.org, self.page_size, self.cursors, self.lock = org, 2000, {}, threading.Lock()
         self.writes = []
         self.hits, self.delay, self.canned, self.drops = 0, 0, [], []
+        self.holds, self.held, self.breaks = [], [], {}
         self.on_write = lambda: None  # called just before each write
         self.server = Server(("127.0.0.1", port), Handler)
         self.server.fake = self
@@ -346,13 +353,30 @@ class FakeSalesforce:
         self.thread = threading.Thread(target=self.server.serve_forever, args=(0.01,), daemon=True)
         self.thread.start()
 
+    # `kind` below is GET, POST, DELETE, convertLead, or SOAP for the other SOAP calls.
+
     def answer_next(self, kind, status, body, headers=None):
-        """Give this answer to the next GET, POST, DELETE or SOAP call instead of doing the work."""
+        """Give this answer to the next call of this kind instead of doing the work."""
         self.canned.append((kind, status, body, headers))
 
     def drop_next(self, kind):
-        """Do the next GET, POST, DELETE or SOAP call, then hang up without answering."""
+        """Do the next call of this kind, then hang up without answering."""
         self.drops.append(kind)
+
+    def hold_next(self, kind):
+        """Hang up on the next call of this kind without doing it yet. land() does it."""
+        self.holds.append(kind)
+
+    def land(self):
+        """Do the writes that were held, the way Salesforce can finish one after the caller gave up."""
+        while self.held:
+            method, path, body = self.held.pop(0)
+            with self.lock:
+                self.soap(body) if path == SOAP else self.rest(method, path, body)
+
+    def break_after(self, kind, status, body):
+        """Do the next call of this kind, then answer with this error as if it had failed."""
+        self.breaks[kind] = (status, body)
 
     def close(self):
         self.server.shutdown()
