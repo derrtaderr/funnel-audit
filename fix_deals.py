@@ -956,7 +956,7 @@ def apply_rows(sf, log, user, approved, status):
             seen |= person
             kind, words = apply_row(sf, log, user, row, status)
         except Unknown as e:
-            kind, words, stop = "unknown", f"UNKNOWN. {e}", True
+            kind, words, stop = "unknown", f"UNKNOWN. {e}", e.stop
         except Problem as e:
             kind, words, stop = "not done", f"NOT DONE. {e}", e.stop
         count[kind] += 1

@@ -1,4 +1,5 @@
 import csv
+import datetime as dt
 import errno
 import json
 import os
@@ -508,10 +509,11 @@ class ReadBackTests(ApplyCase):
 
     def test_another_run_that_added_the_same_person_at_the_same_moment(self):
         ann = self.org.all("Contact")[0]["Id"]
-        self.fake.on_write = lambda: self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=ann)
+        self.fake.on_write = lambda: self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=ann, Role="Buyer")
         self.not_verified("on the deal 2 times", f"{self.fake.url}/{self.deal}", *[r["Id"] for r in self.roles()])
         done = next(e for e in self.log() if e.get("state") == "done")
         self.assertEqual(done["role"], self.roles()[-1]["Id"], "the record must name the role this run made")
+        self.assertEqual([e["role_name"] for e in self.log() if "role_name" in e], [None], "and not the other one's role name")
 
     def test_another_run_that_converted_the_same_person_at_the_same_moment(self):
         self.org.tables["Contact"].clear()
@@ -766,6 +768,18 @@ class UnknownWriteTests(ApplyCase):
         self.org.hidden.clear()
         self.apply()
         self.assertEqual(len([r for r in self.roles() if r["ContactId"] == self.ann]), 1)
+
+    def test_the_wait_is_as_long_as_salesforce_can_take(self):
+        self.approve()
+        self.fake.answer_next("POST", 503, "busy")
+        self.apply()
+        entry = self.log()[0]
+        for minutes, unknown in ((9, True), (11, False)):
+            sent = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=minutes)
+            with open(self.path("undo.jsonl"), "w") as f:
+                f.write(json.dumps({**entry, "at": sent.isoformat(timespec="seconds")}) + "\n")
+            self.apply()
+            self.assertEqual("UNKNOWN" in self.out, unknown, self.out)
 
     def test_a_late_conversion_never_makes_a_second_contact(self):
         self.org.tables["Contact"].clear()
