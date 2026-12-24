@@ -140,6 +140,16 @@ class NeedsAPersonTests(PlanCase):
                 self.assertIn(f"This person has another lead for this deal ({self.lead}). Approve one of them.", rows[twin])
                 self.assertNotIn("another lead", rows[other])
 
+    def test_a_second_lead_counts_only_if_its_row_can_be_approved_for_the_same_deal(self):
+        self.org.tables["Contact"].clear()
+        converted = self.add_lead("Annie Lee", "ann@acme.com", "Acme", IsConverted=True)
+        globex = self.add_deal("Globex", self.org.add("Account", Name="Globex"))
+        elsewhere = self.add_lead("Annie Lee", "ann@acme.com", "Globex")
+        rows = self.plan((self.lead, self.deal), (converted, self.deal), (elsewhere, globex))
+        self.assertEqual({r["deal_id"] for r in rows if r["lead_id"] == elsewhere}, {globex})
+        for r in rows:
+            self.assertNotIn("another lead", r["why"])
+
     def test_leads_without_an_email_are_not_taken_for_one_person(self):
         self.org.get("Lead", self.lead)["Email"] = None
         for r in self.plan((self.lead, self.deal), (self.add_lead("Bo", None, "Acme"), self.deal)):
