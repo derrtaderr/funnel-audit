@@ -1,0 +1,150 @@
+# Spec: fix_deals.py, attach demo requests to the deal they belong on
+
+## The problem
+
+Someone asks for a demo. A rep takes the meeting and works the deal, but the person who asked is never
+attached to it in Salesforce. `funnel_audit.py` finds these people and writes them to
+`hand_raisers_off_deal.csv` and `stranded_leads.csv`. Nothing in this repo acts on that list yet.
+
+`fix_deals.py` is the next step. It proposes which deal each person belongs on, waits for a person to
+approve each row, writes only the approved rows, and checks each one by reading it back. Then you run the
+report again and see the change.
+
+**What it claims.** It recovers which leads became revenue. It does not win deals, and nothing in this repo
+may say it brings in more revenue.
+
+## Scope
+
+In:
+
+- `export`: pull the four CSV files the report reads, straight from Salesforce.
+- `plan`: turn the report's lists into a plan a person can approve in a spreadsheet.
+- `apply`: write the approved rows, one at a time, with an undo record saved before each write.
+- `undo`: remove the contact roles this tool created.
+
+Out:
+
+- HubSpot writes. HubSpot workflows can already create a deal when a meeting is booked. The README says so.
+- Creating deals. Changing a deal's owner, stage or amount.
+- Running on a schedule, a server, or any other service.
+
+`funnel_audit.py` stays read-only and offline. The fix step is a separate script because it does connect to
+Salesforce, and the README says that plainly.
+
+## Prior art
+
+A GitHub search found only small demos. The nearest is a dry-run tool that adds call attendees to a deal as
+contact roles. None of them starts from a list of leads that were left off a deal, converts leads into an
+existing deal, or keeps an undo record.
+
+## What Salesforce does (checked on a developer org, API 68.0)
+
+- SOAP `convertLead`, called with an ordinary access token, converts a lead into an existing account and deal
+  when `accountId` and `opportunityId` are given. No extra deal is created.
+- It creates the contact and a contact role on the deal, with no role name and not primary.
+- If the deal's lead source is blank, it is filled from the lead.
+- A converted lead cannot be un-converted.
+- The status given must be a lead status marked as converted in that org.
+
+## Decisions
+
+**1. The list is a pointer, not a source of facts.** `plan` takes only `lead_id` and `deal_id` from the list
+and reads everything else live. `apply` reads it all live again, one row at a time, right before each write.
+`plan` and `apply` use the same function to work out a row, so they can't drift apart.
+
+**2. How strong a match has to be.**
+
+| Match | Result |
+|---|---|
+| The lead's email is the email of a contact on the deal's account | proposed |
+| The lead's work email domain is the account's website domain, or the domain of a contact on that account | proposed |
+| Company name only, or nothing | needs a person |
+
+Personal email domains (gmail.com and others) never count as a domain match. The list is the one
+`funnel_audit.py` already uses.
+
+These also go to a person, however strong the match is:
+
+- more than one live deal: one row for each deal, and the person picks one
+- another account shares the company name or the email domain
+- two contacts on the account have the lead's email
+- a contact with the lead's email sits on a different account, because converting would make a second one
+
+"Live" means open, or won and created on or after the lead. That is the report's meaning, plus older deals
+that are still open.
+
+**3. A contact and an unconverted lead with the same email.** The row's action is `attach`: the existing
+contact is attached to the deal and the lead is left as it is. Converting would risk a second contact, and it
+can't be undone. Attaching can. The report counts the person as on the deal either way, because it matches the
+lead's email to the emails on the deal. The plan says the lead stays open.
+
+**4. What is skipped.** Already on one of the candidate deals, already converted, lead or deal deleted (or not
+visible to you), deal lost, deal with no account. Each skipped row says why. Skipped rows can't be approved.
+
+An already converted lead is skipped even when its contact is on the right account and missing from the deal.
+The reason names the contact so a person can attach it by hand.
+
+**5. Approval.** Only the word `yes` in the `approve` column counts. Conversions also need
+`--convert-leads`. Without it they are listed and not run. Two approved deals for one lead: neither is written.
+`plan` will not overwrite a plan that already has approvals in it.
+
+**6. What "changed since the plan" means.** `apply` refuses a row when the lead's name, email or company, the
+contact, the action, or the deal's name, stage, amount or account is different from the plan; when a new live
+deal or a new account with the same name or domain has appeared; when the match is weaker than it was; or when
+the conversion would now fill a lead source the plan didn't mention. It names what changed. Changes our own
+earlier rows cause, such as a colleague's conversion filling the lead source first, don't count.
+
+**7. Undo record.** One JSON line is written and forced to disk before each write, and a second one after.
+Only ids, no names or emails. If the program dies between the two, the next `apply` or `undo` looks in
+Salesforce: a contact role on that deal for that contact, created by the same user after the first line was
+written, is ours, and the record is finished. So a rerun never attaches twice.
+
+A write is never retried by itself. If the connection drops during a write, the tool reads the record to see
+whether the write landed.
+
+**8. Undo.** Deletes a contact role only if it is still the same deal, contact, role and primary flag as when
+it was made. If someone has given it a role since, it is in use and is left alone. Conversions are listed as
+not undoable.
+
+**9. Checking the write.** "Verified" means the person was read back on the deal, and the deal's owner, stage
+and amount are what they were before. If automation in the org changed one of them, the row says so.
+
+**10. Failures.** One bad row doesn't stop the others. An expired token or a used-up request limit does, because
+every later row would fail too. Any refused, failed or unverified row makes the exit code 1.
+
+**11. Safety of the text.** CSV cells from the CRM that a spreadsheet would run as a formula get a leading
+apostrophe. Everything put into a query or XML is escaped. Ids are checked for shape. Terminal control
+characters from the CRM are removed before printing. The token is sent only to the address in
+`SF_INSTANCE_URL`, only over https (plain http is allowed for localhost), and redirects are refused.
+
+## Differences from the design
+
+- The design allowed a "linked company ID" as a safe match. A Salesforce lead has no linked account until it is
+  converted, so there is no such ID to match on. An exact email match takes its place as the strongest match.
+- The design named three limits on ambiguity. This adds two: duplicate contacts on the account, and the same
+  email on another account.
+- `sf org display` no longer prints the access token in current versions of the Salesforce CLI. The README
+  gives `sf org auth show-access-token` for the token and `sf org display` for the address.
+
+## Known limits
+
+- Accounts that share a name are found by the longest word in the name, so "DataDog" and "Data Dog" are not
+  seen as the same.
+- You see only what your Salesforce user can see. A duplicate contact hidden from you can't be warned about.
+- The tool only offers deals on the account of the deal in the list. If the right deal is on the other account
+  with the same name, attach the person by hand.
+
+## Gates
+
+Run before every commit. No network, no key.
+
+| Area | Command |
+|---|---|
+| Report (must not change) | `python3 -m unittest test_funnel_audit` |
+| Fake Salesforce | `python3 -m unittest test_fake_salesforce` |
+| Connection, errors, export | `python3 -m unittest test_fix_connect` |
+| Plan | `python3 -m unittest test_fix_plan` |
+| Apply | `python3 -m unittest test_fix_apply` |
+| Undo | `python3 -m unittest test_fix_undo` |
+| Demo and README examples | `python3 -m unittest test_demo` |
+| Everything | `python3 -m unittest` |
