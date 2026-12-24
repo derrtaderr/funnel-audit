@@ -77,6 +77,7 @@ These also go to a person, however strong the match is:
   email, or none, would otherwise be converted into a second contact
 - a contact on a role of the deal shares the lead's last name ("A. Lee" and "Ann Lee"). On the account alone that is
   no reason, because two people at one company often do
+- a role of the deal has a contact this user can't read, neither name nor email
 
 "Live" means open, or won and created on or after the lead. That is the report's meaning, plus older deals
 that are still open.

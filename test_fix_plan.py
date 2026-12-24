@@ -252,6 +252,14 @@ class SamePersonOtherEmailTests(PlanCase):
             self.attach(self.add_contact(name, None))
         self.assertEqual(self.plan()[0]["status"], "proposed")
 
+    def test_a_contact_on_the_deal_that_can_not_be_read(self):
+        hidden = self.add_contact("Ann Lee", "ann@acme.com")
+        self.attach(hidden)
+        self.org.hide(hidden, self.org.user_id)
+        self.looked_at(hidden, "can't read", "may be this person", "second contact")
+        self.add_contact("Ann Lee", "ANN@acme.com")
+        self.looked_at(hidden, "can't read", "on the deal twice", action="attach")
+
     def test_names_with_nothing_to_compare_are_not_the_same(self):
         self.org.get("Lead", self.lead)["Name"] = "."
         self.attach(self.add_contact("-", "bo@acme.com"))

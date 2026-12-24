@@ -467,19 +467,25 @@ class World:
         people = {c["Id"]: (c["Name"], c["Email"], False) for c in self.contacts_at.get(deal["AccountId"], ())}
         people.update({r["ContactId"]: (cell(r, "Contact.Name"), cell(r, "Contact.Email"), True)
                        for r in self.roles_on.get(deal["Id"], ())})
+        twice = "they would be on the deal twice" if own else "converting would make a second contact"
         said = []
         for contact, (name, email, on) in people.items():
             same = name_key(name) and name_key(name) == name_key(lead["Name"])
-            if contact == own or not (same or on and share_last_name(name, lead["Name"])):
+            if contact == own:
                 continue
-            where = "is already on this deal" if on else "is on this account, but not on this deal"
-            if on:
-                then = "leave this row blank: " + ("they would be on the deal twice" if own else "converting would make a second contact")
-            elif own:
-                then = f"they have two contacts, and this row puts {own} on the deal"
-            else:
-                then = "leave this row blank and add that contact to the deal by hand: converting would make a second contact"
-            said.append(f"{name} ({contact}, {email or 'no email'}) has the same {'name' if same else 'last name'} and {where}. If that's the same person, {then}.")
+            if on and not name and not email:
+                said.append(f"The deal has a contact you can't read ({contact}), who may be this person. Ask someone who can see "
+                            f"that contact. If it is, leave this row blank: {twice}.")
+            elif same or on and share_last_name(name, lead["Name"]):
+                if on:
+                    then = f"leave this row blank: {twice}"
+                elif own:
+                    then = f"they have two contacts, and this row puts {own} on the deal"
+                else:
+                    then = f"leave this row blank and add that contact to the deal by hand: {twice}"
+                said.append(f"{name} ({contact}, {email or 'no email'}) has the same {'name' if same else 'last name'} and is "
+                            f"{'already on this deal' if on else 'on this account, but not on this deal'}. "
+                            f"If that's the same person, {then}.")
         return said
 
     def match(self, lead, deal):
