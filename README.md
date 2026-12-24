@@ -159,7 +159,7 @@ The `on_deal` column lists the people already on the deal, with their emails. Af
 
 The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. That also happens on deals that are already won, so reports by lead source for past months can change. The `side_effects` column says so on each row.
 
-People are matched by email, so a contact with the same name and another email, or none, goes to a person: the `why` column names that contact and says whether it's already on the deal.
+People are matched by email, so a contact with the same name and another email, or none, goes to a person: the `why` column names that contact and says whether it's already on the deal. Names are compared as typed, so a nickname, a changed surname, another spelling or a typo under another email is not caught, and the `on_deal` list is there for you to check for them.
 
 If a lead and a contact have the same email, the contact is attached and the lead is left as it is, so you don't get the same person twice. If their names differ, as with a shared address like info@, the `why` column names the contact and the row goes to a person. If one person has two leads for the same deal, the `why` column says so on both rows, and you approve one of them.
 
@@ -222,6 +222,7 @@ The fix step is for Salesforce only. In HubSpot, [a workflow can create the deal
 - A new undo file doesn't know about a write that is still open in another one. Until that write is settled, use the file that has it.
 - Three exit codes of 1 don't clear by themselves. `undo` repeats `LEFT FOR YOU` for a person you decide to keep. `undo` repeats that there is no telling when the deal was deleted, or when you can't see any contact roles. And `apply` repeats that a record can't be read after a line in the undo file was cut off. Once you've checked those deals by hand and nothing says `UNKNOWN`, rename the undo file. The next `apply` starts a new one. Keep the old file, because undoing what it lists still needs it.
 - If a write couldn't be checked and someone then takes that person off the deal by hand, `apply` keeps saying the contact role "has never shown". Run `undo`, then `apply`. That `undo` also takes off the others it attached, and `apply` puts back everyone who still has a yes. If `undo` says you can't see any contact roles, look at the deal yourself, then rename the undo file and run `apply`.
+- A contact with a similar name who is on the account but not on the deal, such as "A. Lee" for the lead "Ann Lee", isn't flagged. Only the same full name is, so converting can make a second contact there.
 - `fix_deals.py` sees only what your Salesforce user can see. If a contact is hidden from you, it can't warn you about a duplicate.
 
 ## Tests
