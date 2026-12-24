@@ -1,0 +1,154 @@
+import os
+import unittest
+from unittest import mock
+
+import fix_deals as fd
+from test_fix_apply import ApplyCase, Crash
+
+
+class UndoCase(ApplyCase):
+    def setUp(self):
+        super().setUp()
+        self.ann = self.add_contact("Ann Lee", "ann@acme.com")
+        self.theirs = self.attach(self.add_contact("Cy", "cy@acme.com"))
+
+    def undo(self, name="undo.jsonl"):
+        self.fake.writes.clear()
+        self.code, self.out = self.run_cmd("undo", self.path(name))
+        return self.out
+
+    def made(self):
+        """The contact role apply made, or None."""
+        return next((r for r in self.roles() if r["ContactId"] == self.ann), None)
+
+    def applied(self):
+        self.approve()
+        self.apply()
+        self.assertIsNotNone(self.made(), self.out)
+
+
+class UndoTests(UndoCase):
+    def test_removes_what_apply_added_and_nothing_else(self):
+        self.applied()
+        self.undo()
+        self.assertEqual((self.code, [r["Id"] for r in self.roles()]), (0, [self.theirs]), self.out)
+        self.assertIn("1 removed", self.out)
+
+    def test_a_second_undo_does_nothing(self):
+        self.applied()
+        self.undo()
+        self.undo()
+        self.assertEqual((self.code, self.fake.writes), (0, []))
+        self.assertIn("Nothing left to undo", self.out)
+
+    def test_a_role_someone_has_filled_in_since_is_left_alone(self):
+        self.applied()
+        for change in ({"Role": "Decision Maker"}, {"IsPrimary": True}, {"ContactId": self.org.add("Contact", Name="Di")}):
+            with self.subTest(change=change):
+                role = next(r for r in self.roles() if r["Id"] != self.theirs)
+                old = dict(role)
+                role.update(change)
+                self.undo()
+                self.assertEqual((self.code, self.fake.writes), (1, []))
+                self.assertIn("changed since", self.out)
+                role.update(old)
+
+    def test_a_role_automation_filled_in_at_once_can_still_be_undone(self):
+        real = self.fake.add_role
+        self.fake.add_role = lambda values: real({**values, "Role": "Other", "IsPrimary": True})
+        self.applied()
+        self.undo()
+        self.assertEqual((self.code, len(self.roles())), (0, 1), self.out)
+
+    def test_already_removed_by_hand(self):
+        self.applied()
+        del self.org.tables["OpportunityContactRole"][self.made()["Id"]]
+        self.undo()
+        self.assertEqual((self.code, self.fake.writes), (0, []))
+        self.assertIn("already gone", self.out)
+
+    def test_conversions_are_listed_as_final(self):
+        bo = self.add_lead("Bo", "bo@acme.com", "Acme")
+        self.approve((self.lead, self.deal), (bo, self.deal))
+        self.apply("--convert-leads")
+        self.undo()
+        self.assertIn(f"lead {bo}", self.out)
+        self.assertIn("can't be undone", self.out)
+        self.assertTrue(self.org.get("Lead", bo)["IsConverted"])
+        self.assertEqual((self.code, self.made()), (0, None))
+
+    def test_after_a_crash_the_unfinished_write_is_undone_too(self):
+        self.approve()
+        real = fd.UndoLog.write
+
+        def write(log, eid, **fields):
+            if fields.get("state") == "done":
+                raise Crash
+            return real(log, eid, **fields)
+        with mock.patch.object(fd.UndoLog, "write", write), self.assertRaises(Crash):
+            self.apply()
+        self.undo()
+        self.assertEqual((self.code, [r["Id"] for r in self.roles()]), (0, [self.theirs]), self.out)
+
+    def test_one_failure_does_not_stop_the_rest_and_can_be_tried_again(self):
+        bo = self.add_contact("Bo", "bo@acme.com")
+        bo_lead = self.add_lead("Bo", "bo@acme.com", "Acme")
+        self.approve((self.lead, self.deal), (bo_lead, self.deal))
+        self.apply()
+        self.fake.answer_next("DELETE", 403, [{"errorCode": "INSUFFICIENT_ACCESS_OR_READONLY", "message": "no"}])
+        self.undo()
+        self.assertEqual((self.code, len(self.roles())), (1, 2))
+        self.undo()
+        self.assertEqual((self.code, [r["Id"] for r in self.roles()]), (0, [self.theirs]))
+        self.assertIsNotNone(bo)
+
+    def test_no_answer_to_the_delete_is_checked(self):
+        self.applied()
+        self.fake.drop_next("DELETE")
+        self.undo()
+        self.assertEqual((self.code, self.made()), (0, None), self.out)
+
+    def test_undo_then_apply_works_again(self):
+        self.applied()
+        self.undo()
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 2))
+        self.undo()
+        self.assertEqual((self.code, len(self.roles())), (0, 1))
+
+
+class BadFileTests(UndoCase):
+    def test_a_missing_file_is_not_created(self):
+        self.assertIn("nope.jsonl", self.undo("nope.jsonl"))
+        self.assertEqual(self.code, 1)
+        self.assertFalse(os.path.exists(self.path("nope.jsonl")))
+
+    def test_another_orgs_file_is_refused(self):
+        self.applied()
+        self.org.id = self.org.new_id("Organization")
+        self.assertIn("another", self.undo())
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+
+    def test_a_file_that_is_not_an_undo_record(self):
+        for text in ("lead_id,deal_id\nx,y\n", "[1]\n", '{"id": "a"}\n', '{"a": 1}\n', "null\n", "hello"):
+            with self.subTest(text=text):
+                with open(self.path("x.jsonl"), "w") as f:
+                    f.write(text)
+                self.undo("x.jsonl")
+                self.assertEqual((self.code, self.fake.writes), (1, []))
+                self.assertIn("x.jsonl", self.out)
+
+    def test_a_role_id_changed_by_hand_deletes_nothing(self):
+        self.applied()
+        with open(self.path("undo.jsonl")) as f:
+            text = f.read()
+        for swap in (self.theirs, "../../sobjects/Account/1"):
+            with self.subTest(swap=swap):
+                with open(self.path("undo.jsonl"), "w") as f:
+                    f.write(text.replace(self.made()["Id"], swap))
+                self.undo()
+                self.assertEqual((self.code, self.fake.writes), (1, []), self.out)
+
+
+if __name__ == "__main__":
+    unittest.main()

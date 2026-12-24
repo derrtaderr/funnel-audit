@@ -309,7 +309,8 @@ class UndoRecordTests(ApplyCase):
 
     def test_a_record_from_another_org_is_not_mixed_in(self):
         with open(self.path("undo.jsonl"), "w") as f:
-            f.write(json.dumps({"id": "x", "state": "done", "org": "00D000000000001EAA", "action": "attach"}) + "\n")
+            f.write(json.dumps({"id": "x", "state": "done", "org": "00D000000000001EAA", "action": "attach",
+                                "lead": self.lead, "deal": self.deal}) + "\n")
         self.approve()
         self.assertIn("another", self.apply())
         self.assertEqual((self.code, self.fake.writes), (1, []))

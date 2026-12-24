@@ -169,6 +169,10 @@ class Salesforce:
         return parsed(self._send("POST", f"/services/data/v{API}/sobjects/OpportunityContactRole", body,
                                  {"Content-Type": "application/json"}))["id"]
 
+    def detach(self, role):
+        """Delete a contact role. The contact, the deal and the lead stay."""
+        self._send("DELETE", f"/services/data/v{API}/sobjects/OpportunityContactRole/{role}")
+
     def convert(self, lead, account, deal, status):
         """Convert a lead into an account and deal that already exist. Returns the new contact's id.
 
@@ -545,11 +549,16 @@ class UndoLog:
             for line in self.f:
                 try:
                     e = json.loads(line)
-                except ValueError:
-                    continue  # cut short by a crash; the lines before it say what to check
-                self.entries.setdefault(e["id"], {}).update(e)
+                    self.entries.setdefault(e["id"], {}).update(e)
+                except (ValueError, KeyError, TypeError):
+                    start = '{"id": "'
+                    if not line.startswith(start) and not start.startswith(line.strip()):
+                        raise Problem(f"{path} isn't an undo record made by this tool.") from None
+                    # Otherwise it was cut short by a crash; the lines before it say what to check.
             if not line.endswith("\n"):
                 self.f.write("\n")
+            if any(not {"state", "org", "action", "lead", "deal"} <= set(e) for e in self.entries.values()):
+                raise Problem(f"{path} is missing lines, so it can't be used.")
             if any(e["org"] != org for e in self.entries.values()):
                 raise Problem(f"{path} belongs to another Salesforce org. Use --undo-file with a new name.")
             if new:
@@ -595,9 +604,9 @@ def landed(sf, entry):
     The person was not on the deal when the record was started, so a contact role by the same user is ours.
     """
     if entry["action"] == "attach":
-        for r in sf.query("SELECT Id FROM OpportunityContactRole WHERE OpportunityId = " + quote(entry["deal"])
+        for r in sf.query("SELECT Id, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId = " + quote(entry["deal"])
                           + f" AND ContactId = {quote(entry['contact'])} AND CreatedById = {quote(entry['user'])}"):
-            return {"state": "done", "role": r["Id"]}
+            return {"state": "done", "role": r["Id"], "role_name": r["Role"], "primary": r["IsPrimary"]}
     else:
         for r in sf.query(f"SELECT ConvertedContactId FROM Lead WHERE Id = {quote(entry['lead'])}"
                           f" AND ConvertedOpportunityId = {quote(entry['deal'])}"):
@@ -705,7 +714,10 @@ def apply_row(sf, log, user, row, status):
             raise Problem(f"{e} It doesn't show in Salesforce. Run apply again to check and retry.") from None
     log.write(entry, **done)
     try:
-        wrong = read_back(sf, log.entries[entry], world.deals[live["deal_id"]])
+        roles = roles_of(sf, log.entries[entry])
+        if roles and live["action"] == "attach":  # as it was made, so undo can tell if someone changes it later
+            log.write(entry, role_name=roles[0]["Role"], primary=roles[0]["IsPrimary"])
+        wrong = read_back(sf, roles, world.deals[live["deal_id"]])
     except Problem as e:
         wrong = [str(e)]
     if wrong:
@@ -714,13 +726,15 @@ def apply_row(sf, log, user, row, status):
     return "written", f"{live['action']}ed and verified"
 
 
-def read_back(sf, entry, before):
+def roles_of(sf, entry):
+    return list(sf.query(f"SELECT Id, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId = {quote(entry['deal'])}"
+                         f" AND ContactId = {quote(entry['contact'])}"))
+
+
+def read_back(sf, roles, before):
     """What is wrong after a write. Empty means the person is on the deal and nothing else on it moved."""
-    wrong = []
-    if not list(sf.query(f"SELECT Id FROM OpportunityContactRole WHERE OpportunityId = {quote(entry['deal'])}"
-                         f" AND ContactId = {quote(entry['contact'])}")):
-        wrong.append("the person is not on the deal")
-    after, = sf.find("Opportunity", list(LEFT_ALONE), "Id", [entry["deal"]]) or [{}]
+    wrong = [] if roles else ["the person is not on the deal"]
+    after, = sf.find("Opportunity", list(LEFT_ALONE), "Id", [before["Id"]]) or [{}]
     wrong += [f"the deal's {name} changed, probably by automation in your org" for field, name in LEFT_ALONE.items()
               if after.get(field) != before[field]]
     return wrong
@@ -768,6 +782,65 @@ def apply_rows(sf, log, user, approved, status):
     return 1 if count["not done"] or count["not verified"] else 0
 
 
+# --- undo ----------------------------------------------------------------------------------------------------
+
+def find_role(sf, role):
+    rows = sf.find("OpportunityContactRole", ["OpportunityId", "ContactId", "Role", "IsPrimary"], "Id", [role])
+    return rows[0] if rows else None
+
+
+def undo_one(sf, e):
+    """Take one person off a deal again. Returns what happened, as a kind to count and words to print."""
+    if not full_id(e.get("role"), "OpportunityContactRole"):
+        raise Problem("The undo record for this one is damaged.")
+    now = find_role(sf, e["role"])
+    if not now:
+        return "already gone", "already gone"
+    if (now["OpportunityId"], now["ContactId"], now["Role"], now["IsPrimary"]) != (
+            e["deal"], e["contact"], e.get("role_name"), e.get("primary", False)):
+        raise Problem("The contact role was changed since, so someone may be using it. Left alone.")
+    try:
+        sf.detach(e["role"])
+    except Problem as p:
+        if not p.unsure:
+            raise
+    if find_role(sf, e["role"]):
+        raise Problem("Salesforce still shows the contact on the deal. Run undo again.")
+    return "removed", "removed"
+
+
+def cmd_undo(args):
+    if not os.path.exists(args.file):
+        raise Problem(f"There is no file {args.file}")
+    sf = connect()
+    log = UndoLog(args.file, sf.whoami()["org"])
+    try:
+        log.settle(sf)
+        made = [(i, e) for i, e in log.entries.items() if e["state"] == "done"]
+        count = Counter()
+        for eid, e in made:
+            if e["action"] == "convert":
+                print(f"lead {e['lead']}: converted to contact {e['contact']} on deal {e['deal']}. This can't be undone.")
+                continue
+            stop = False
+            try:
+                kind, words = undo_one(sf, e)
+                log.write(eid, state="undone")
+            except Problem as p:
+                kind, words, stop = "not done", f"NOT DONE. {p}", p.stop
+            count[kind] += 1
+            print(f"contact {e['contact']} on deal {e['deal']}: {words}")
+            if stop:
+                break
+    finally:
+        log.close()
+    if not count:
+        print("Nothing left to undo.")
+        return 0
+    print(", ".join(f"{count[k]} {k}" for k in ("removed", "already gone", "not done")) + ".")
+    return 1 if count["not done"] else 0
+
+
 # --- command line --------------------------------------------------------------------------------------------
 
 def main(argv=None):
@@ -787,6 +860,9 @@ def main(argv=None):
     c.add_argument("--converted-status", metavar="NAME", help="lead status to convert to (default: your org's first one)")
     c.add_argument("--undo-file", metavar="FILE", help="where to keep the undo record (default: undo.jsonl next to the plan)")
     c.set_defaults(run=cmd_apply)
+    c = sub.add_parser("undo", help="take the people apply attached off their deals again")
+    c.add_argument("file", metavar="UNDO.jsonl")
+    c.set_defaults(run=cmd_undo)
     args = p.parse_args(argv)
     try:
         return args.run(args)
