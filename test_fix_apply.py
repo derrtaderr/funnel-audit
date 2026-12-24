@@ -491,11 +491,17 @@ class ReadBackTests(ApplyCase):
                 self.org.tables["OpportunityContactRole"].clear()
             return out
         self.fake.rest = rest
-        self.not_verified("not on the deal")
+        self.not_verified("does not show on the deal")
+
+    def test_a_deal_that_goes_out_of_sight_is_not_called_changed(self):
+        self.fake.on_write = lambda: self.org.hide(self.deal, self.org.user_id)
+        self.not_verified("The deal was deleted, or you can't see it")
+        for wrong in ("changed", "does not show"):
+            self.assertNotIn(wrong, self.out)
 
     def test_a_write_that_never_showed_is_not_made_again(self):
         self.org.hidden.add("OpportunityContactRole")
-        self.not_verified("not on the deal")
+        self.not_verified("does not show on the deal")
         self.apply()
         self.assertEqual((self.code, self.fake.writes), (1, []))
         self.assertIn("An earlier run added this person", self.out)

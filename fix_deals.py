@@ -769,11 +769,14 @@ def landed(sf, entry):
     return None
 
 
+HIDDEN = "The {} was deleted, or you can't see it, so there is no telling."
+
+
 def unreadable(sf, kind, rid):
     """Why finding nothing under a deal or a lead proves nothing, or None if this user can read that record."""
     if sf.find(kind, ["Name"], "Id", [rid]):
         return None
-    return f"The {'deal' if kind == 'Opportunity' else 'lead'} was deleted, or you can't see it, so there is no telling."
+    return HIDDEN.format("deal" if kind == "Opportunity" else "lead")
 
 
 def no_telling(sf, entry):
@@ -926,13 +929,15 @@ def roles_of(sf, entry, email):
 
 def read_back(sf, roles, before):
     """What is wrong after a write. Empty means the person is on the deal and nothing else on it moved."""
-    wrong = [] if roles else ["the person is not on the deal"]
+    now = sf.find("Opportunity", list(LEFT_ALONE), "Id", [before["Id"]])
+    if not now:
+        return [HIDDEN.format("deal").rstrip(".")]
+    wrong = [] if roles else ["the person does not show on the deal"]
     if len(roles) > 1:
         wrong.append(f"the person is on the deal {len(roles)} times (contact roles {', '.join(r['Id'] for r in roles)}). Someone "
                      f"or another run added them at the same moment. Remove the extra one by hand at {sf.url}/{before['Id']}")
-    after, = sf.find("Opportunity", list(LEFT_ALONE), "Id", [before["Id"]]) or [{}]
     wrong += [f"the deal's {name} changed, probably by automation in your org" for field, name in LEFT_ALONE.items()
-              if after.get(field) != before[field]]
+              if now[0].get(field) != before[field]]
     return wrong
 
 
