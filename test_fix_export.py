@@ -70,6 +70,16 @@ class ExportTests(FixCase):
         self.assertEqual((code, os.listdir(self.path("out")), self.fake.hits), (1, ["contacts.csv"], 0))
         self.assertIn("contacts.csv", out)
 
+    def test_nor_is_one_that_has_more_columns_than_ours(self):
+        os.makedirs(self.path("out"))
+        for header in ("Id,Email,Notes", "Email,Id", "Id,Email,"):
+            with self.subTest(header=header):
+                with open(self.path("out/contacts.csv"), "w") as f:
+                    f.write(header + "\nx,y,z\n")
+                self.assertEqual(self.run_cmd("export", "--out", self.path("out"))[0], 1)
+                with open(self.path("out/contacts.csv")) as f:
+                    self.assertEqual(f.read(), header + "\nx,y,z\n")
+
     def test_exporting_again_to_the_same_folder_is_fine(self):
         for _ in range(2):
             self.assertEqual(self.run_cmd("export", "--out", self.path("out"))[0], 0)

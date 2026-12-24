@@ -312,11 +312,11 @@ def safe_cell(value):
     return text
 
 
-def ours(path, columns):
-    """Whether a file has these columns, so it is one this tool made and may replace."""
+def columns_of(path):
+    """The columns of a file that is there already, to tell whether this tool made it and may replace it."""
     with open(path, "rb") as f:
         header = f.readline().decode("utf-8-sig", "replace")
-    return set(columns) <= {c.strip().strip('"') for c in re.split("[,;\t]", header)}
+    return [c.strip().strip('"') for c in re.split("[,;\t]", header)]
 
 
 def write_csv(path, header, rows):
@@ -363,7 +363,7 @@ def cmd_export(args):
     sf = connect()
     for name, _, fields in EXPORTS:
         path = os.path.join(args.out, f"{name}.csv")
-        if os.path.exists(path) and not ours(path, [f.replace(".", " ") for f in fields]):
+        if os.path.exists(path) and columns_of(path) != [f.replace(".", " ") for f in fields]:
             raise Problem(f"{path} is there already and isn't an export made by this tool. Use another folder.")
     pulled = [(name, fields, list(sf.query(f"SELECT {', '.join(fields)} FROM {kind}"))) for name, kind, fields in EXPORTS]
     os.makedirs(args.out, exist_ok=True)
@@ -608,7 +608,7 @@ def has_approvals(path):
 
 def cmd_plan(args):
     pairs = list(dict.fromkeys(pair for path in args.lists for pair in read_list(path)))
-    if os.path.exists(args.out) and not ours(args.out, ["approve", "lead_id", "deal_id", "org_id"]):
+    if os.path.exists(args.out) and not {"approve", "lead_id", "deal_id", "org_id"} <= set(columns_of(args.out)):
         raise Problem(f"{args.out} is there already and isn't a plan made by this tool. Use another name.")
     if has_approvals(args.out):
         raise Problem(f"{args.out} already has approvals in it. Use another name, or delete it first.")
