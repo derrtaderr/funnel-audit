@@ -69,5 +69,73 @@ class MatchTests(PlanCase):
         self.assertEqual((row["status"], row["contact_id"]), ("proposed", ann))
 
 
+class NeedsAPersonTests(PlanCase):
+    def asks(self, *words, rows=1):
+        got = self.plan()
+        self.assertEqual([r["status"] for r in got], ["needs a person"] * rows)
+        for r in got:
+            for w in words:
+                self.assertIn(w, r["why"])
+        return got
+
+    def test_company_name_alone(self):
+        self.org.get("Lead", self.lead)["Email"] = "ann@elsewhere.com"
+        row, = self.asks("company name")
+        self.assertEqual(row["matched_by"], "company name")
+
+    def test_a_personal_address_never_counts_as_a_domain(self):
+        self.org.get("Lead", self.lead)["Email"] = "ann@gmail.com"
+        self.org.get("Account", self.acct)["Website"] = "gmail.com"
+        self.add_contact("Bo", "bo@gmail.com")
+        self.assertEqual(self.asks("company name")[0]["matched_by"], "company name")
+
+    def test_nothing_in_common(self):
+        self.org.get("Lead", self.lead).update(Email=None, Company="Zeta")
+        self.assertEqual(self.asks("Nothing")[0]["matched_by"], "nothing")
+
+    def test_names_with_no_latin_letters_are_not_all_the_same_company(self):
+        self.org.get("Lead", self.lead).update(Email=None, Company="\u682a\u5f0f\u4f1a\u793e")
+        self.org.get("Account", self.acct)["Name"] = "\u6709\u9650"
+        self.assertEqual(self.asks()[0]["matched_by"], "nothing")
+
+    def test_two_live_deals_get_a_row_each(self):
+        other = self.add_deal("Acme expansion", self.acct, Amount=9000.0)
+        rows = self.asks("2 live deals", rows=2)
+        self.assertEqual({r["deal_id"]: r["other_deals"] for r in rows}, {self.deal: other, other: self.deal})
+
+    def test_an_older_deal_counts_only_while_it_is_open(self):
+        old = {"CreatedDate": "2025-01-01T09:00:00.000+0000"}
+        self.add_deal("Won last year", self.acct, StageName="Closed Won", IsClosed=True, IsWon=True, **old)
+        self.add_deal("Lost", self.acct, StageName="Closed Lost", IsClosed=True)
+        self.assertEqual([r["status"] for r in self.plan()], ["proposed"])
+        self.add_deal("Still open", self.acct, **old)
+        self.asks("2 live deals", rows=2)
+
+    def test_two_companies_with_one_name(self):
+        twin = self.org.add("Account", Name="ACME, LLC")
+        self.assertEqual(self.asks("Another account")[0]["other_accounts"], twin)
+
+    def test_two_accounts_with_one_website(self):
+        twin = self.org.add("Account", Name="Globex", Website="acme.com")
+        self.org.add("Account", Name="Near miss", Website="notacme.com")
+        self.assertEqual(self.asks("Another account")[0]["other_accounts"], twin)
+
+    def test_a_colleague_on_another_account(self):
+        twin = self.org.add("Account", Name="Globex")
+        self.add_contact("Bo", "bo@acme.com", twin)
+        self.assertEqual(self.asks("Another account")[0]["other_accounts"], twin)
+
+    def test_the_same_person_on_another_account_would_become_two_contacts(self):
+        self.org.get("Lead", self.lead)["Email"] = "ann@gmail.com"
+        ann = self.add_contact("Ann", "ann@gmail.com", self.org.add("Account", Name="Globex"))
+        row, = self.asks("second contact", ann)
+        self.assertEqual(row["action"], "convert")
+
+    def test_two_contacts_with_the_leads_email(self):
+        self.add_contact("Ann new", "ann@acme.com", CreatedDate="2026-05-01T00:00:00.000+0000")
+        old = self.add_contact("Ann old", "ann@acme.com", CreatedDate="2020-05-01T00:00:00.000+0000")
+        self.assertEqual(self.asks("2 contacts")[0]["contact_id"], old)
+
+
 if __name__ == "__main__":
     unittest.main()

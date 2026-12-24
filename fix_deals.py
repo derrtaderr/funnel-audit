@@ -274,7 +274,8 @@ def cmd_export(args):
 # --- plan ----------------------------------------------------------------------------------------------------
 
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
-           "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "org_id"]
+           "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts", "org_id"]
+STRONG = ("email", "email domain")  # good enough to propose without a person's look
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
 
 
@@ -283,25 +284,57 @@ class World:
 
     def __init__(self, sf, pairs):
         lead_ids, deal_ids = {a for a, _ in pairs}, {b for _, b in pairs}
-        self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource"], "Id", lead_ids))
-        self.deals = by_id(sf.find("Opportunity", ["Name", "AccountId", "Account.Name", "Account.Website", "StageName",
-                                                   "Amount"], "Id", deal_ids))
+        self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource", "CreatedDate"], "Id", lead_ids))
+        fields = ["Name", "AccountId", "Account.Name", "Account.Website", "StageName", "Amount", "IsClosed", "IsWon",
+                  "CreatedDate"]
+        self.deals = by_id(sf.find("Opportunity", fields, "Id", deal_ids))
+        accounts = {d["AccountId"] for d in self.deals.values()} - {None}
+        self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", accounts)))
         emails = {lower(r["Email"]) for r in self.leads.values()} - {""}
         domains = {fa.domain(e) for e in emails} - {None}
-        fields = ["Name", "Email", "AccountId"]
+        fields = ["Name", "Email", "AccountId", "CreatedDate"]
         self.contacts = by_id(sf.find("Contact", fields, "Email", emails)
                               + sf.find("Contact", fields, "Email", {"@" + d for d in domains}, like=True))
+        # Accounts that could be mistaken for the right one: same name, or same website.
+        names = {r["Company"] for r in self.leads.values()} | {cell(d, "Account.Name") for d in self.deals.values()}
+        sites = {site(cell(d, "Account.Website")) for d in self.deals.values()} | domains
+        self.accounts = by_id(sf.find("Account", ["Name", "Website"], "Name", set(map(longest_word, names)) - {""}, like=True)
+                              + sf.find("Account", ["Name", "Website"], "Website", sites - {""} - fa.FREE_MAIL, like=True))
+
+    def lookalikes(self, lead, deal):
+        """Other accounts with the same company name or email domain as this lead or this deal's account."""
+        names = {fa.company_key(lead["Company"]), fa.company_key(cell(deal, "Account.Name"))} - {""}
+        dom = fa.domain(lead["Email"])
+        sites = {dom, site(cell(deal, "Account.Website"))} - {None, ""} - fa.FREE_MAIL
+        found = {a["Id"] for a in self.accounts.values() if fa.company_key(a["Name"]) in names or site(a["Website"]) in sites}
+        found |= {c["AccountId"] for c in self.contacts.values() if dom and fa.domain(c["Email"]) == dom}
+        return sorted(found - {deal["AccountId"], None})
+
+    def candidates(self, lead, listed):
+        """The live deals this lead could go on: the listed ones, and others on the same accounts.
+
+        A deal won before the lead came in can't have come from the lead, so it doesn't count.
+        """
+        accounts = {self.deals[d]["AccountId"] for d in listed}
+        found = [d["Id"] for d in self.deals.values() if d["AccountId"] in accounts and d["Id"] not in listed
+                 and (not d["IsClosed"] or d["IsWon"] and d["CreatedDate"][:10] >= lead["CreatedDate"][:10])]
+        return list(listed) + sorted(found)
 
     def match(self, lead, deal):
-        """How this lead ties to the deal's account: (matched by, why, the contact with the same email)."""
+        """How this lead ties to the deal's account: (matched by, why, contacts there with its email)."""
         email, dom = lower(lead["Email"]), fa.domain(lead["Email"])
         here = [c for c in self.contacts.values() if c["AccountId"] == deal["AccountId"]]
-        same = [c for c in here if email and lower(c["Email"]) == email]
+        same = sorted((c for c in here if email and lower(c["Email"]) == email), key=lambda c: c["CreatedDate"])
         if same:
-            return "email", "The lead's email is the email of a contact on this account.", same[0]
+            return "email", "The lead's email is the email of a contact on this account.", same
         if dom and site(cell(deal, "Account.Website")) == dom:
-            return "email domain", "The lead's work email matches the account's website.", None
-        return "email domain", "The lead's work email domain is also a contact's on this account.", None
+            return "email domain", "The lead's work email matches the account's website.", []
+        if dom and any(fa.domain(c["Email"]) == dom for c in here):
+            return "email domain", "The lead's work email domain is also a contact's on this account.", []
+        name = fa.company_key(lead["Company"])
+        if name and name == fa.company_key(cell(deal, "Account.Name")):
+            return "company name", "Only the company name matches.", []
+        return "nothing", "Nothing in Salesforce ties this person to this account.", []
 
 
 def by_id(rows):
@@ -310,6 +343,11 @@ def by_id(rows):
 
 def lower(text):
     return (text or "").strip().lower()
+
+
+def longest_word(name):
+    """The word of a company name to search on, leaving out Inc, LLC and the like."""
+    return max(re.findall(r"[^\W_]+", fa.CO_SUFFIX.sub(" ", lower(name))), key=len, default="")
 
 
 def site(url):
@@ -323,18 +361,39 @@ def amount(value):
     return "" if value is None else f"{value:.2f}".removesuffix(".00")
 
 
-def plan_row(world, lead_id, deal_id):
+def plan_lead(world, lead_id, listed):
+    """The plan rows for one lead: one for each live deal it could go on."""
+    deals = world.candidates(world.leads[lead_id], listed)
+    return [plan_row(world, lead_id, d, [o for o in deals if o != d]) for d in deals]
+
+
+def plan_row(world, lead_id, deal_id, others):
     lead, deal = world.leads[lead_id], world.deals[deal_id]
-    how, why, contact = world.match(lead, deal)
+    how, why, same = world.match(lead, deal)
+    contact = same[0] if same else None
+    ask = []  # what a person has to settle
+    if others:
+        ask.append(f"There are {len(others) + 1} live deals this person could go on. Approve one at most.")
+    lookalikes = world.lookalikes(lead, deal)
+    if lookalikes:
+        ask.append(f"Another account shares this company name or email domain ({', '.join(lookalikes)}). Check this is the right one.")
+    if len(same) > 1:
+        ask.append(f"{len(same)} contacts on this account have this email. This row uses the oldest.")
+    elsewhere = [c["Id"] for c in world.contacts.values() if lead["Email"] and lower(c["Email"]) == lower(lead["Email"])
+                 and c["AccountId"] != deal["AccountId"]]
+    if elsewhere and not contact:
+        ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). Converting would make a second contact.")
+    status = PROPOSED if how in STRONG and not ask else ASK
     if contact:
         effects = "Can be undone. The lead itself stays open."
     else:
         effects = "Can't be undone."
-    return {"approve": "", "status": PROPOSED, "action": "attach" if contact else "convert",
+    return {"approve": "", "status": status, "action": "attach" if contact else "convert",
             "lead_id": lead_id, "lead_name": lead["Name"], "email": lead["Email"], "company": lead["Company"],
             "deal_id": deal_id, "deal_name": deal["Name"], "deal_stage": deal["StageName"], "deal_amount": amount(deal["Amount"]),
             "account_id": deal["AccountId"], "account_name": cell(deal, "Account.Name"), "contact_id": contact and contact["Id"],
-            "matched_by": how, "why": why, "side_effects": effects}
+            "matched_by": how, "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
+            "other_accounts": " ".join(lookalikes)}
 
 
 def read_list(path):
@@ -348,7 +407,10 @@ def cmd_plan(args):
     sf = connect()
     me = sf.whoami()
     world = World(sf, pairs)
-    rows = [plan_row(world, *pair) for pair in pairs]
+    listed = {}
+    for lead_id, deal_id in pairs:
+        listed.setdefault(lead_id, []).append(deal_id)
+    rows = [row for lead_id, deals in listed.items() for row in plan_lead(world, lead_id, deals)]
     write_csv(args.out, COLUMNS, ([me["org"] if c == "org_id" else r[c] for c in COLUMNS] for r in rows))
     count = Counter(r["status"] for r in rows)
     print(f"Plan for {clean(me['org_name'])}: " + ", ".join(f"{count[s]} {s}" for s in (PROPOSED, ASK, SKIPPED)) + ".")
