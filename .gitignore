@@ -2,8 +2,8 @@ __pycache__/
 *.pyc
 report.md
 demo-out/
-undo.jsonl
-plan.csv
+undo*.jsonl
+plan*.csv
 export/
 fixes/
 *.part
