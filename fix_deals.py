@@ -17,6 +17,10 @@ TIMEOUT = 60  # seconds to wait for one answer
 LOCAL = ("127.0.0.1", "localhost", "::1")
 
 
+PREFIX = {"Account": "001", "Contact": "003", "Opportunity": "006", "Lead": "00Q",
+          "OpportunityContactRole": "00K", "Organization": "00D", "User": "005"}
+
+
 class SalesforceError(Exception):
     """Something Salesforce, or the connection to it, would not do. The text is ready to show a person.
 
@@ -51,6 +55,36 @@ def explain(code, message, fields=()):
     if code in ("INVALID_FIELD", "INVALID_TYPE") or code.startswith(("INSUFFICIENT_ACCESS", "API_DISABLED")):
         return SalesforceError(f"Your Salesforce user is missing a permission this needs. Salesforce said: {message}")
     return SalesforceError(f"Salesforce refused this ({code}): {message}")
+
+
+def full_id(value, kind):
+    """The 18-character form of a Salesforce id, or None if it isn't an id of that kind.
+
+    Reports export 15-character ids. The last three characters are a check on the first 15.
+    """
+    v = (value or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9]{15}(?:[A-Z0-5]{3})?", v) or not v.startswith(PREFIX[kind]):
+        return None
+    check = ""
+    for i in (0, 5, 10):
+        check += "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"[sum(1 << k for k, c in enumerate(v[i:i + 5]) if c.isupper())]
+    return v[:15] + check if v[15:] in ("", check) else None
+
+
+def escaped(text):
+    for raw, safe in (("\\", "\\\\"), ("'", "\\'"), ("\n", "\\n"), ("\r", "\\r"), ("\t", "\\t"), ("\b", "\\b"), ("\f", "\\f")):
+        text = text.replace(raw, safe)
+    return text
+
+
+def quote(text):
+    """Text as a query string that can't end early."""
+    return f"'{escaped(text)}'"
+
+
+def quote_like(text):
+    """Text to look for anywhere inside a field, with % and _ meaning themselves."""
+    return "'%" + escaped(text).replace("%", "\\%").replace("_", "\\_") + "%'"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -99,6 +133,17 @@ class Salesforce:
             page = parsed(self._send("GET", path))
             yield from page["records"]
             path = page.get("nextRecordsUrl")
+
+    def find(self, kind, fields, field, values, like=False):
+        """Rows where a field is one of the values, or contains one of them. Long lists take several queries."""
+        values, size, rows = sorted(set(values)), 50 if like else 100, {}
+        for i in range(0, len(values), size):
+            part = values[i:i + size]
+            where = (" OR ".join(f"{field} LIKE {quote_like(v)}" for v in part) if like
+                     else f"{field} IN ({', '.join(map(quote, part))})")
+            for r in self.query(f"SELECT Id, {', '.join(fields)} FROM {kind} WHERE {where}"):
+                rows[r["Id"]] = r
+        return list(rows.values())
 
 
 def parsed(body):

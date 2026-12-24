@@ -124,5 +124,42 @@ class ConnectionTests(FixCase):
         self.assertEqual(self.fake.hits, 1)
 
 
+class IdTests(unittest.TestCase):
+    def test_short_ids_from_reports_become_full_ids(self):
+        # The example Salesforce uses in its own docs for 15 and 18 character ids.
+        self.assertEqual(fd.full_id("001A0000006Vm9r", "Account"), "001A0000006Vm9rIAC")
+        self.assertEqual(fd.full_id(" 001A0000006Vm9rIAC ", "Account"), "001A0000006Vm9rIAC")
+
+    def test_anything_else_is_refused(self):
+        for bad in ("", None, "12345", "001A0000006Vm9rAAA", "006A0000006Vm9r", "001A0000006Vm9' OR", "001A0000006Vm9r/../x"):
+            self.assertIsNone(fd.full_id(bad, "Account"), bad)
+
+
+class EscapeTests(FixCase):
+    NASTY = ["O'Brien", "a\\", "x' OR Name != '", "50%_off", 'say "hi"', "line\nbreak\ttab", "\\'"]
+
+    def test_text_can_not_break_out_of_a_query(self):
+        for n in self.NASTY:
+            self.org.add("Account", Name=n)
+        sf = fd.connect()
+        for n in self.NASTY:
+            self.assertEqual([r["Name"] for r in sf.query(f"SELECT Name FROM Account WHERE Name = {fd.quote(n)}")], [n])
+
+    def test_wildcards_in_text_are_not_wild(self):
+        for n in ("50%_off", "50 xoff", "a\\b"):
+            self.org.add("Account", Name=n)
+        sf = fd.connect()
+        for n in ("50%_off", "a\\b"):
+            self.assertEqual([r["Name"] for r in sf.query(f"SELECT Name FROM Account WHERE Name LIKE {fd.quote_like(n)}")], [n])
+
+    def test_long_lists_are_split_into_several_queries(self):
+        for i in range(250):
+            self.org.add("Account", Name=f"N{i}")
+        rows = fd.connect().find("Account", ["Name"], "Name", [f"N{i}" for i in range(250)] + ["N1"])
+        self.assertEqual(len(rows), 250)
+        self.assertEqual(self.fake.hits, 3)
+        self.assertEqual(fd.connect().find("Account", ["Name"], "Name", []), [])
+
+
 if __name__ == "__main__":
     unittest.main()
