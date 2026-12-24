@@ -303,6 +303,12 @@ class ListTests(PlanCase):
         with open(self.path("plan.csv"), "rb") as f:
             self.assertEqual(f.read(), before)
 
+    def test_blank_rows_in_a_list_are_skipped(self):
+        with open(self.path("list.csv"), "w") as f:
+            f.write(f"lead_id,deal_id\n,\n{self.lead},{self.deal}\n\n , \n")
+        code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual((code, len(self.read_csv("plan.csv"))), (0, 1), out)
+
     def test_a_file_that_is_not_a_plan_is_never_replaced(self):
         self.write_csv("list.csv", [{"lead_id": self.lead, "deal_id": self.deal}])
         for name, text in (("leads.csv", "Id,Name\n1,Ann\n"), ("notes.txt", "call Ann\n"), ("list.csv", None), ("old.xls", "\udcff\udcfe")):

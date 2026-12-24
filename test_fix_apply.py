@@ -243,6 +243,22 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
 
+    def test_blank_rows_from_a_spreadsheet_are_skipped(self):
+        self.add_contact("Ann", "ann@acme.com")
+        self.approve()
+        with open(self.path("plan.csv"), "a", newline="", encoding="utf-8") as f:
+            f.write("," * (len(fd.COLUMNS) - 1) + "\r\n,,,,\r\n , \r\n\r\n" + "," * 40 + "\r\n")
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 1), self.out)
+
+    def test_a_row_that_was_cut_short_is_called_that(self):
+        self.approve()
+        with open(self.path("plan.csv"), "a", newline="", encoding="utf-8") as f:
+            f.write("yes,proposed,attach\r\n")
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+        self.assertIn("line 3 is missing its org_id", self.out)
+
     def test_a_plan_saved_with_semicolons_works(self):
         self.org.get("Lead", self.lead)["Name"] = 'Lee; "Ann", Dr'
         rows = self.approve()

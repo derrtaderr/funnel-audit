@@ -573,7 +573,8 @@ def read_csv(path, needs, hint):
             missing = [c for c in needs if c not in (reader.fieldnames or [])]
             if missing:
                 raise Problem(f"{path} has no {missing[0]} column. {hint}")
-            return [(reader.line_num, row) for row in reader]
+            return [(reader.line_num, row) for row in reader
+                    if any((v if isinstance(v, str) else "".join(v or ())).strip() for v in row.values())]
         except UnicodeDecodeError:
             raise Problem(f"{path} was saved in an older text format. Save it again as CSV UTF-8.") from None
 
@@ -776,6 +777,8 @@ def read_plan(path, org):
 def check_plan(path, org):
     lines = read_csv(path, COLUMNS, "Use the file that plan wrote. If it came from an older version, run plan again.")
     for line, row in lines:
+        if not row["org_id"]:
+            raise Problem(f"{path} line {line} is missing its org_id. It may have been cut short. Run plan again.")
         if row["org_id"] != org:
             raise Problem(f"{path} line {line} was planned for another Salesforce org. Run plan again on this one.")
         for column, kind in (("lead_id", "Lead"), ("deal_id", "Opportunity")):
