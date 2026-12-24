@@ -270,7 +270,7 @@ class FailureTests(ApplyCase):
     def test_the_summary_counts_every_kind(self):
         self.approve(*self.pairs)
         self.attach(self.bo)
-        self.assertIn("1 written, 1 already done, 0 waiting, 0 not done", self.apply())
+        self.assertIn("1 written, 0 not verified, 1 already done, 0 waiting, 0 not done", self.apply())
 
 
 class UndoRecordTests(ApplyCase):
@@ -322,6 +322,60 @@ class UndoRecordTests(ApplyCase):
         held.close()
         self.apply()
         self.assertEqual(self.code, 0, self.out)
+
+
+class ReadBackTests(ApplyCase):
+    """Written is not the same as right: each row is read again before it is called verified."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner = self.org.new_id("User")
+        self.org.get("Opportunity", self.deal)["OwnerId"] = self.owner
+        self.add_contact("Ann Lee", "ann@acme.com")
+        self.approve()
+
+    def not_verified(self, *words):
+        self.apply()
+        self.assertEqual(self.code, 1)
+        self.assertIn("WRITTEN BUT NOT VERIFIED", self.out)
+        self.assertIn("1 not verified", self.out)
+        for w in words:
+            self.assertIn(w, self.out)
+        self.assertNotIn(True, [e.get("verified") for e in self.log()])
+
+    def test_owner_stage_and_amount_are_left_alone(self):
+        before = dict(self.org.get("Opportunity", self.deal))
+        self.apply()
+        self.assertEqual(self.org.get("Opportunity", self.deal), before)
+
+    def test_automation_that_moves_the_deal_is_reported(self):
+        for field, value, said in (("StageName", "Negotiation", "stage"), ("Amount", 1.0, "amount"),
+                                   ("OwnerId", self.org.new_id("User"), "owner")):
+            with self.subTest(field=field):
+                self.org.tables["OpportunityContactRole"].clear()
+                deal = self.org.get("Opportunity", self.deal)
+                old = deal[field]
+                self.fake.on_write = lambda: deal.update({field: value})
+                self.not_verified(f"the deal's {said} changed")
+                self.fake.on_write = lambda: None
+                deal[field] = old
+                os.unlink(self.path("undo.jsonl"))
+
+    def test_a_contact_role_removed_by_automation_is_reported(self):
+        real = self.fake.rest
+
+        def rest(method, path, body):
+            out = real(method, path, body)
+            if method == "POST":
+                self.org.tables["OpportunityContactRole"].clear()
+            return out
+        self.fake.rest = rest
+        self.not_verified("not on the deal")
+
+    def test_a_read_that_fails_after_the_write_keeps_the_record(self):
+        self.fake.on_write = lambda: self.fake.answer_next("GET", 403, [{"errorCode": "REQUEST_LIMIT_EXCEEDED", "message": ""}])
+        self.not_verified("request limit")
+        self.assertIn("done", [e.get("state") for e in self.log()])
 
 
 class Crash(BaseException):

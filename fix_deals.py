@@ -317,7 +317,7 @@ class World:
         self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource", "CreatedDate", "IsConverted",
                                               "ConvertedContactId", "ConvertedOpportunityId"], "Id", lead_ids))
         fields = ["Name", "AccountId", "Account.Name", "Account.Website", "StageName", "Amount", "IsClosed", "IsWon",
-                  "LeadSource", "CreatedDate"]
+                  "LeadSource", "OwnerId", "CreatedDate"]
         self.deals = by_id(sf.find("Opportunity", fields, "Id", deal_ids))
         accounts = {d["AccountId"] for d in self.deals.values()} - {None}
         self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", accounts)))
@@ -652,6 +652,9 @@ SHOWN = ["lead_name", "email", "company", "action", "contact_id", "deal_name", "
          "account_name"]
 
 
+LEFT_ALONE = {"OwnerId": "owner", "StageName": "stage", "Amount": "amount"}
+
+
 def changes(row, live):
     """What is different now from what the person approved. Only things that matter to the approval count."""
     out = []
@@ -701,11 +704,26 @@ def apply_row(sf, log, user, row, status):
         if not done:
             raise Problem(f"{e} It doesn't show in Salesforce. Run apply again to check and retry.") from None
     log.write(entry, **done)
-    after = World(sf, [(row["lead_id"], row["deal_id"])])
-    if not after.already_on(after.leads[row["lead_id"]], [row["deal_id"]]):
-        raise Problem("Salesforce accepted this, but the person is not on the deal when read back.")
+    try:
+        wrong = read_back(sf, log.entries[entry], world.deals[live["deal_id"]])
+    except Problem as e:
+        wrong = [str(e)]
+    if wrong:
+        return "not verified", f"WRITTEN BUT NOT VERIFIED: {'; '.join(wrong)}."
     log.write(entry, verified=True)
     return "written", f"{live['action']}ed and verified"
+
+
+def read_back(sf, entry, before):
+    """What is wrong after a write. Empty means the person is on the deal and nothing else on it moved."""
+    wrong = []
+    if not list(sf.query(f"SELECT Id FROM OpportunityContactRole WHERE OpportunityId = {quote(entry['deal'])}"
+                         f" AND ContactId = {quote(entry['contact'])}")):
+        wrong.append("the person is not on the deal")
+    after, = sf.find("Opportunity", list(LEFT_ALONE), "Id", [entry["deal"]]) or [{}]
+    wrong += [f"the deal's {name} changed, probably by automation in your org" for field, name in LEFT_ALONE.items()
+              if after.get(field) != before[field]]
+    return wrong
 
 
 def cmd_apply(args):
@@ -743,11 +761,11 @@ def apply_rows(sf, log, user, approved, status):
             left = len(approved) - i - 1
             print(f"Stopped here. {left} {'row was' if left == 1 else 'rows were'} not tried.")
             break
-    print(", ".join(f"{count[k]} {k}" for k in ("written", "already done", "waiting", "not done")) + ".")
-    if count["written"]:
+    print(", ".join(f"{count[k]} {k}" for k in ("written", "not verified", "already done", "waiting", "not done")) + ".")
+    if count["written"] or count["not verified"]:
         print(f"Undo record: {log.path}")
         print("Run export and the report again to see the change.")
-    return 1 if count["not done"] else 0
+    return 1 if count["not done"] or count["not verified"] else 0
 
 
 # --- command line --------------------------------------------------------------------------------------------
