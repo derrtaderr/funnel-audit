@@ -155,7 +155,7 @@ A spreadsheet can turn a deal name like "Mar 2026" into a date as soon as it ope
 | needs a person | Only the company name matches, the email domain matches a contact but not the account's website, the contact with the lead's email has another name, there is more than one live deal, another account looks the same, the person is a contact somewhere else, or someone with the same name is on the deal or the account, or someone on the deal has the same last name or can't be read by your user. You can still approve it |
 | skipped | Already on a deal, already converted, or the lead or deal is gone or lost. Can't be approved |
 
-The `on_deal` column lists the people already on the deal, with their emails. After ten it says how many more there are.
+The `on_deal` column lists the people already on the deal, with their emails. After ten it says how many more there are. If that list has changed by the time you run `apply`, other than by rows you approved in the same plan, the row is refused and you plan again.
 
 The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. That also happens on deals that are already won, so reports by lead source for past months can change. The `side_effects` column says so on each row.
 

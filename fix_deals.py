@@ -384,7 +384,7 @@ def cmd_export(args):
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
            "deal_amount", "account_id", "account_name", "contact_id", "contact_name", "matched_by", "why", "on_deal", "side_effects",
            "other_deals", "other_accounts",
-           "same_email", "same_name", "fills_lead_source", "org_id"]
+           "same_email", "same_name", "on_deal_ids", "fills_lead_source", "org_id"]
 STRENGTH = ("email", "email domain", "colleague's domain", "company name", "nothing")  # strongest first
 STRONG = STRENGTH[:2]  # good enough to propose
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
@@ -620,11 +620,12 @@ def plan_lead(world, lead_id, listed):
 def base_row(world, lead_id, deal_id):
     """What the plan shows about a lead and a deal, as far as they still exist."""
     lead, deal = world.leads.get(lead_id) or {}, world.deals.get(deal_id) or {}
+    people = world.people_on(deal_id)
     return {"approve": "", "lead_id": lead_id, "lead_name": lead.get("Name"), "email": lead.get("Email"),
             "company": lead.get("Company"), "deal_id": deal_id, "deal_name": deal.get("Name"),
             "deal_stage": deal.get("StageName"), "deal_amount": amount(deal.get("Amount")),
             "account_id": deal.get("AccountId"), "account_name": cell(deal, "Account.Name"),
-            "on_deal": listed_people(world.people_on(deal_id)) if deal else None}
+            "on_deal": listed_people(people) if deal else None, "on_deal_ids": " ".join(sorted(people)), "people": people}
 
 
 def skipped_row(world, lead_id, deal_id, why, on=None):
@@ -957,8 +958,11 @@ SHOWN = ["lead_name", "email", "company", "action", "contact_id", "contact_name"
 LEFT_ALONE = {"OwnerId": "owner", "StageName": "stage", "Amount": "amount"}
 
 
-def changes(row, live):
-    """What is different now from what the person approved. Only things that matter to the approval count."""
+def changes(row, live, ours):
+    """What is different now from what the person approved. Only things that matter to the approval count.
+
+    `ours` are the contacts that other approved rows of this plan put on the deal. They are no surprise to the reader.
+    """
     out = []
     for c in SHOWN:
         was, now = (row[c] or "").strip(), safe_cell(live[c]).strip()
@@ -973,13 +977,26 @@ def changes(row, live):
         new = set(live[c].split()) - set((row[c] or "").split())
         if new:
             out.append(f"{what} ({', '.join(sorted(new))})")
+    seen = set((row["on_deal_ids"] or "").split())
+    people = {c: text for c, text in live["people"].items() if c in seen or c not in ours}
+    new, gone = sorted(people[c] for c in set(people) - seen), sorted(seen - set(people))
+    was, now = (row["on_deal"] or "").strip(), safe_cell(listed_people(people)).strip()
+    if new:
+        out.append(f"now on the deal: {'; '.join(new)}")
+    if gone:
+        out.append(f"no longer on the deal: {', '.join(gone)}")
+    if not new and not gone and was != now:
+        out.append(f"the people on the deal were '{was}', now '{now}'")
     if live["fills_lead_source"] and safe_cell(live["fills_lead_source"]) != row["fills_lead_source"]:
         out.append(f"it would now fill the deal's lead source with '{live['fills_lead_source']}'")
     return out
 
 
-def apply_row(sf, log, user, row, status):
-    """Do one approved row. Returns what happened, as a kind to count and words to print."""
+def apply_row(sf, log, user, row, status, yes):
+    """Do one approved row. Returns what happened, as a kind to count and words to print.
+
+    `yes` is every approved (lead, deal) of this plan.
+    """
     world = World(sf, [(row["lead_id"], row["deal_id"])])
     live = next(r for r in plan_lead(world, row["lead_id"], [row["deal_id"]]) if r["deal_id"] == row["deal_id"])
     if live.get("on") == row["deal_id"]:
@@ -988,7 +1005,9 @@ def apply_row(sf, log, user, row, status):
         raise Problem(live["why"])
     if row["status"] == SKIPPED:
         raise Problem("The plan skipped this row. Run plan again.")
-    changed = changes(row, live)
+    ours = {e["contact"] for e in log.entries.values()
+            if e["state"] == "done" and e["deal"] == live["deal_id"] and (e["lead"], e["deal"]) in yes}
+    changed = changes(row, live, ours)
     if changed:
         raise Problem(f"Changed since the plan: {'; '.join(changed)}. Run plan again.")
     for e in log.entries.values():  # role_name is recorded the first time a role is seen
@@ -1085,7 +1104,7 @@ def apply_rows(sf, log, user, approved, status):
     deals = {}
     for row in approved:
         deals.setdefault(row["lead_id"], set()).add(row["deal_id"])
-    count, seen = Counter(), set()
+    count, seen, yes = Counter(), set(), {(row["lead_id"], row["deal_id"]) for row in approved}
     for i, row in enumerate(approved):
         stop = False
         try:
@@ -1095,7 +1114,7 @@ def apply_rows(sf, log, user, approved, status):
             if person & seen:
                 raise Problem("This is the same person as a row above, on the same deal. Clear the yes on one of them.")
             seen |= person
-            kind, words = apply_row(sf, log, user, row, status)
+            kind, words = apply_row(sf, log, user, row, status, yes)
         except Unknown as e:
             kind, words, stop = "unknown", f"UNKNOWN. {e} {log.keep()}", e.stop
         except Problem as e:

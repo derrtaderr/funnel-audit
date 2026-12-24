@@ -244,6 +244,58 @@ class ChangedSinceThePlanTests(ApplyCase):
                         self.org.hide(new, me)
                     self.refused("someone who may be this person", new)
 
+    def test_the_people_on_the_deal_changed_since(self):
+        bo = self.add_contact("Bo Diaz", "bo@gmail.com")
+        for has_contact in (False, True):
+            with self.subTest(has_contact=has_contact):
+                self.org.tables["OpportunityContactRole"].clear()
+                if has_contact:
+                    self.add_contact("Ann Lee", "ann@acme.com")
+                self.approve()
+                role = self.attach(bo)
+                self.refused("now on the deal: Bo Diaz (bo@gmail.com)", "Run plan again")
+                self.approve()
+                del self.org.tables["OpportunityContactRole"][role]
+                self.refused(f"no longer on the deal: {bo}")
+                self.attach(bo)
+                self.approve()
+                for field, value, said in (("Name", "Annie L.", "Annie L. (bo@gmail.com)"), ("Email", None, "Bo Diaz (no email)")):
+                    old = self.org.get("Contact", bo)[field]
+                    self.org.get("Contact", bo)[field] = value
+                    self.refused(f"the people on the deal were 'Bo Diaz (bo@gmail.com)', now '{said}'")
+                    self.org.get("Contact", bo)[field] = old
+
+    def test_a_change_past_the_tenth_person_counts_too(self):
+        many = [self.add_contact(f"P{i:02}", None) for i in range(12)]
+        roles = [self.attach(c) for c in many]
+        self.approve()
+        self.org.tables["OpportunityContactRole"].pop(roles[-1])
+        self.attach(self.add_contact("P99", None))
+        self.refused("now on the deal: P99", f"no longer on the deal: {many[-1]}")
+
+    def test_people_this_plans_own_rows_put_on_the_deal_are_no_change(self):
+        # The usual way through: contacts first, then a second run for the conversions.
+        self.add_contact("Bo Ray", "bo@acme.com")
+        self.attach(self.add_contact("Zed", None))
+        bo, cy = (self.add_lead(n, e, "Acme") for n, e in (("Bo Ray", "bo@acme.com"), ("Cy Hart", "cy@acme.com")))
+        self.approve((bo, self.deal), (self.lead, self.deal), (cy, self.deal))
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.roles())), (0, 4), self.out)
+
+    def test_people_another_plan_put_on_the_deal_are_a_change(self):
+        self.add_contact("Bo Ray", "bo@acme.com")
+        bo = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
+        self.approve()
+        os.rename(self.path("plan.csv"), self.path("first.csv"))
+        self.approve((bo, self.deal))
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+        os.replace(self.path("first.csv"), self.path("plan.csv"))
+        self.fake.writes.clear()
+        self.refused("now on the deal: Bo Ray")
+
     def test_someone_the_plan_named_was_put_on_the_deal_since(self):
         twin = self.add_contact("Ann Lee", None)
         self.approve()
@@ -385,8 +437,10 @@ class FailureTests(ApplyCase):
         self.assertIn("1 row was not tried", self.out)
 
     def test_the_summary_counts_every_kind(self):
-        self.approve(*self.pairs)
-        self.attach(self.bo)
+        rows = self.approve(*self.pairs)
+        self.write_csv("plan.csv", [{**r, "approve": "yes" if r["contact_id"] == self.bo else ""} for r in rows])
+        self.apply()
+        self.write_csv("plan.csv", rows)
         self.assertIn("1 written, 0 found, 0 not verified, 0 unknown, 1 already done, 0 waiting, 0 not done", self.apply())
 
 

@@ -108,10 +108,13 @@ approved rows for one person on one deal (the same email or the same contact): o
 contact or its name, the action, or the deal's name, stage, amount or account is different from the plan; when a new live
 deal, a new account with the same name or domain, or a new contact with the lead's email has appeared, on any account
 or none; when someone who may be this person (same name, same last name on the deal, or a contact on the deal that
-can't be read) has turned up on the deal or the account; when the match is weaker than it was; or when
+can't be read) has turned up on the deal or the account; when the people on the deal are not the ones the plan
+listed, also past the tenth; when the match is weaker than it was; or when
 the conversion would now fill a lead source the plan didn't mention. It names what changed. Changes our own
-earlier rows cause, such as a colleague's conversion filling the lead source first, don't count. One does: a row that puts someone with the
-same name or last name on the deal. The later row is then refused, and a new plan names that contact.
+earlier rows cause, such as a colleague's conversion filling the lead source first, don't count. Nor do people that other approved rows
+of the same plan put on the deal, in this run or an earlier one with the same undo record: the reader said yes to
+them. Otherwise two people from one company could never be approved together. One thing does count: a row that puts
+someone with the same name or last name on the deal. The later row is then refused, and a new plan names that contact.
 
 **7. Undo record.** One JSON line is written and forced to disk before each write, and a second one after.
 Only ids, no names or emails. If the program dies between the two, the next `apply` or `undo` looks in Salesforce
