@@ -283,12 +283,15 @@ def connect():
         raise Problem("Set SF_ACCESS_TOKEN to a Salesforce access token.")
     if re.search(r"[^\x21-\x7e]", token):
         raise Problem("SF_ACCESS_TOKEN has a space or line break inside it. Copy it again.")
-    p = urllib.parse.urlsplit(url)
-    if p.scheme != "https" and not (p.scheme == "http" and p.hostname in LOCAL):
+    scheme, _, rest = url.partition("://")
+    host = re.sub(r":\d+$", "", rest).strip("[]").lower()
+    if scheme.lower() != "https" and not (scheme.lower() == "http" and host in LOCAL):
         raise Problem("SF_INSTANCE_URL has to start with https://, so your token is never sent in the clear.")
-    if not p.hostname or p.username or p.path or p.query or p.fragment:
+    port = re.search(r"(?<=:)\d+$", rest)
+    label = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
+    if not re.fullmatch(rf"({label}\.)*{label}(:\d+)?|\[::1\](:\d+)?", rest, re.I) or port and int(port[0]) > 65535:
         raise Problem("SF_INSTANCE_URL should be only the address, like https://yourcompany.my.salesforce.com")
-    if p.hostname.endswith(".lightning.force.com"):
+    if host.endswith(".lightning.force.com"):
         raise Problem("SF_INSTANCE_URL is the browser address. Use the one that ends in my.salesforce.com")
     return Salesforce(url, token)
 

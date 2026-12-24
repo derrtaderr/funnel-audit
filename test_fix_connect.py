@@ -35,6 +35,20 @@ class SettingsTests(unittest.TestCase):
         for url in ("https://x.my.salesforce.com/home", "https://user:pw@x.my.salesforce.com", "https://", "x.my.salesforce.com"):
             self.refused(url)
 
+    def test_an_address_that_can_not_be_one_is_a_plain_line(self):
+        for url in ("https://[foo", "https://\u0430cme.my.salesforce.com", "https://a..b.com", f"https://{'a' * 70}.com", "https://-a.com",
+                    "https://a_b.com", "https://x.my.salesforce.com#", "https://x.my.salesforce.com?", "https://x.com:port",
+                    "https://x.com:99999", "https://x.com:", "https://x y.com", "https://x.com\\@evil.com", "https://x.com\t.evil.com",
+                    "https://[::1"):
+            with self.subTest(url=url):
+                self.assertIn("SF_INSTANCE_URL", self.refused(url))
+
+    def test_addresses_that_are_fine(self):
+        for url in ("https://x--dev.sandbox.my.salesforce.com", "https://x.my.salesforce.com:443", "http://127.0.0.1:8765", "http://[::1]:80",
+                    "HTTPS://X.my.salesforce.com"):
+            with self.subTest(url=url):
+                self.assertEqual(self.connect(url).url, url)
+
     def test_a_token_with_a_line_break_is_refused_without_showing_it(self):
         self.assertNotIn("abc", self.refused("https://x.my.salesforce.com", "abc\r\nX-Evil: 1"))
 
