@@ -718,9 +718,9 @@ class UndoLog:
                 if not found and dt.datetime.now(dt.timezone.utc) < over:
                     why = ("An earlier run got no clear answer, and the write may still finish. "
                            f"Wait a few minutes, until {over.astimezone():%H:%M}, and run this again.")
-                elif not found and e["action"] == "attach" and no_roles_seen(sf):
-                    why = ("An earlier run got no clear answer, and you can't see any contact roles, so there is no telling. "
-                           f"Run it again as a user who can. {by_hand}")
+                elif not found:
+                    why = no_telling(sf, e)
+                    why = why and f"An earlier run got no clear answer. {why} Run it again as a user who can. {by_hand}"
             if why:
                 count["unknown"] += 1
                 print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why}")
@@ -776,9 +776,14 @@ def unreadable(sf, kind, rid):
     return f"The {'deal' if kind == 'Opportunity' else 'lead'} was deleted, or you can't see it, so there is no telling."
 
 
-def no_roles_seen(sf):
-    """Whether this user sees no contact role anywhere, so not finding one proves nothing."""
-    return not any(sf.query("SELECT Id FROM OpportunityContactRole LIMIT 1"))
+def no_telling(sf, entry):
+    """Why not finding what a write made doesn't prove it isn't there, or None if it does."""
+    if entry["action"] == "convert":
+        return unreadable(sf, "Lead", entry["lead"])
+    why = unreadable(sf, "Opportunity", entry["deal"])
+    if not why and not any(sf.query("SELECT Id FROM OpportunityContactRole LIMIT 1")):
+        why = "You can't see any contact roles, so there is no telling."
+    return why
 
 
 def sync_folder(path):
@@ -992,20 +997,15 @@ def find_role(sf, role):
     return rows[0] if rows else None
 
 
-CAN_NOT_SEE_DEAL = ("Run undo again as someone who can. If the deal was deleted, its contact roles went with it and there is "
-                    "nothing left to undo.")
-
-
 def undo_one(sf, e):
     """Take one person off a deal again. Returns what happened, as a kind to count and words to print."""
+    how = (f"Run undo again as someone who can, or look at {sf.url}/{e['deal']} yourself. If the deal was deleted, or the "
+           "contact isn't on it, there is nothing left to undo.")
     now = find_role(sf, e["role"])
     if not now:
-        blind = unreadable(sf, "Opportunity", e["deal"])
+        blind = no_telling(sf, e)
         if blind:
-            raise Problem(f"{blind} {CAN_NOT_SEE_DEAL}")
-        if no_roles_seen(sf):
-            raise Problem("You can't see any contact roles, so there is no telling. Run undo again as someone who can, or look at "
-                          f"{sf.url}/{e['deal']} yourself. If the contact isn't on it, there is nothing left to undo.")
+            raise Problem(f"{blind} {how}")
         return "already gone", "already gone"
     if e.get("found"):
         return "left for you", (f"LEFT FOR YOU. Salesforce never confirmed that this tool added contact role {e['role']}, so "
@@ -1018,7 +1018,7 @@ def undo_one(sf, e):
     except Problem as p:
         blind = p.unsure and unreadable(sf, "Opportunity", e["deal"])
         if blind:
-            raise Problem(f"{p} {blind} {CAN_NOT_SEE_DEAL}") from None
+            raise Problem(f"{p} {blind} {how}") from None
         if not p.unsure:
             raise
     if find_role(sf, e["role"]):

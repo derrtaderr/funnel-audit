@@ -119,8 +119,10 @@ looks again. It writes nothing until it finds the change or 10 minutes have pass
 Salesforce ends any transaction by then.
 
 Two people can share an undo record. A run never finishes a record another Salesforce user left open: it looks for
-that user's work and can't be sure it sees it. It says whose it is, and `apply` writes nothing. A user who sees no
-contact roles at all can't finish one either, because not finding the change then proves nothing.
+that user's work and can't be sure it sees it. It says whose it is, and `apply` writes nothing.
+
+Not finding a change proves nothing unless this user can read the record it belongs to: the deal for a contact role,
+the lead for a conversion. If they can't, or they see no contact roles at all, the record stays open.
 
 **8. Undo.** Deletes a contact role only if Salesforce confirmed creating it by answering with its id, and it is
 still the same deal, contact, role and primary flag as when it was made. A role marked `found` is listed with its id

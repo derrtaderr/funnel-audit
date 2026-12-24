@@ -781,6 +781,33 @@ class UnknownWriteTests(ApplyCase):
             self.apply()
             self.assertEqual("UNKNOWN" in self.out, unknown, self.out)
 
+    def stays_open(self, hidden, *words):
+        first, before = self.org.user_id, self.log()
+        self.much_later()
+        self.org.hide(hidden, first)
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before), self.out)
+        for w in ("deleted, or you can't see it", "Run it again as a user who can", "--undo-file", *words):
+            self.assertIn(w, self.out)
+        self.org.hidden.clear()
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1), self.out)
+
+    def test_an_attach_on_a_deal_that_is_hidden_now_can_not_be_settled(self):
+        self.approve()
+        self.fake.hold_next("POST")
+        self.apply()
+        self.fake.land()
+        self.stays_open(self.deal, "The deal was deleted")
+
+    def test_a_conversion_of_a_lead_that_is_hidden_now_can_not_be_settled(self):
+        self.org.tables["Contact"].clear()
+        self.approve()
+        self.fake.hold_next("convertLead")
+        self.apply("--convert-leads")
+        self.fake.land()
+        self.stays_open(self.lead, "The lead was deleted")
+
     def test_a_late_conversion_never_makes_a_second_contact(self):
         self.org.tables["Contact"].clear()
         self.approve()
