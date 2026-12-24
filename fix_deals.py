@@ -30,8 +30,8 @@ PREFIX = {"Account": "001", "Contact": "003", "Opportunity": "006", "Lead": "00Q
           "OpportunityContactRole": "00K", "Organization": "00D", "User": "005"}
 
 
-class SalesforceError(Exception):
-    """Something Salesforce, or the connection to it, would not do. The text is ready to show a person.
+class Problem(Exception):
+    """Something a person has to know about or fix. The text is one plain line, ready to show.
 
     stop:   every later call would fail the same way, so end the run.
     unsure: no answer came back, so a write may or may not have happened.
@@ -52,18 +52,18 @@ def explain(code, message, fields=()):
     """Turn a Salesforce error into one plain line."""
     named = ", ".join(fields)
     if code in ("INVALID_SESSION_ID", "INVALID_AUTH_HEADER"):
-        return SalesforceError("Your Salesforce access token has expired or isn't valid. Get a new one and set "
+        return Problem("Your Salesforce access token has expired or isn't valid. Get a new one and set "
                                "SF_ACCESS_TOKEN again.", stop=True)
     if code == "REQUEST_LIMIT_EXCEEDED":
-        return SalesforceError("Salesforce's request limit for your org is used up for now. Try again later.", stop=True)
+        return Problem("Salesforce's request limit for your org is used up for now. Try again later.", stop=True)
     if code == "REQUIRED_FIELD_MISSING":
-        return SalesforceError(f"Your org has a required field this tool doesn't fill: {named or message}. "
+        return Problem(f"Your org has a required field this tool doesn't fill: {named or message}. "
                                "Do this one by hand in Salesforce.")
     if code == "FIELD_CUSTOM_VALIDATION_EXCEPTION":
-        return SalesforceError(f"A validation rule in your org blocked this: {message}")
+        return Problem(f"A validation rule in your org blocked this: {message}")
     if code in ("INVALID_FIELD", "INVALID_TYPE") or code.startswith(("INSUFFICIENT_ACCESS", "API_DISABLED")):
-        return SalesforceError(f"Your Salesforce user is missing a permission this needs. Salesforce said: {message}")
-    return SalesforceError(f"Salesforce refused this ({code}): {message}")
+        return Problem(f"Your Salesforce user is missing a permission this needs. Salesforce said: {message}")
+    return Problem(f"Salesforce refused this ({code}): {message}")
 
 
 def full_id(value, kind):
@@ -118,11 +118,11 @@ class Salesforce:
             with e:
                 raise self._refusal(e.code, e.read()) from None
         except socket.timeout:  # its own class before Python 3.10
-            raise SalesforceError("Salesforce didn't answer in time.", unsure=True) from None
+            raise Problem("Salesforce didn't answer in time.", unsure=True) from None
         except (OSError, http.client.HTTPException) as e:
             if isinstance(getattr(e, "reason", None), socket.timeout):
-                raise SalesforceError("Salesforce didn't answer in time.", unsure=True) from None
-            raise SalesforceError(f"Couldn't reach Salesforce at {self.url}: {getattr(e, 'reason', None) or e}",
+                raise Problem("Salesforce didn't answer in time.", unsure=True) from None
+            raise Problem(f"Couldn't reach Salesforce at {self.url}: {getattr(e, 'reason', None) or e}",
                                   unsure=True) from None
 
     @staticmethod
@@ -132,12 +132,12 @@ class Salesforce:
             code = fault.findtext(".//faultcode").split(":")[-1]
             return explain(code, (fault.findtext(".//faultstring") or "").replace(f"{code}: ", "", 1))
         if 300 <= status < 400:
-            return SalesforceError("Salesforce sent this request to another address. Check SF_INSTANCE_URL.", stop=True)
+            return Problem("Salesforce sent this request to another address. Check SF_INSTANCE_URL.", stop=True)
         try:
             first = json.loads(body)[0]
             return explain(first["errorCode"], first.get("message") or "", first.get("fields") or ())
         except (ValueError, LookupError, TypeError):
-            return SalesforceError(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=status >= 500)
+            return Problem(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=status >= 500)
 
     def soap(self, action, inner=""):
         """Call one SOAP action and return its <result>, with namespaces dropped."""
@@ -184,7 +184,7 @@ def parsed(body):
 
 
 def not_an_answer():
-    return SalesforceError("Salesforce sent something that isn't an answer. Check SF_INSTANCE_URL.", unsure=True)
+    return Problem("Salesforce sent something that isn't an answer. Check SF_INSTANCE_URL.", unsure=True)
 
 
 def tree(body):
@@ -203,18 +203,18 @@ def connect():
     url = os.environ.get("SF_INSTANCE_URL", "").strip().rstrip("/")
     token = os.environ.get("SF_ACCESS_TOKEN", "").strip()
     if not url:
-        raise SalesforceError("Set SF_INSTANCE_URL to your Salesforce address, like https://yourcompany.my.salesforce.com")
+        raise Problem("Set SF_INSTANCE_URL to your Salesforce address, like https://yourcompany.my.salesforce.com")
     if not token:
-        raise SalesforceError("Set SF_ACCESS_TOKEN to a Salesforce access token.")
+        raise Problem("Set SF_ACCESS_TOKEN to a Salesforce access token.")
     if re.search(r"[^\x21-\x7e]", token):
-        raise SalesforceError("SF_ACCESS_TOKEN has a space or line break inside it. Copy it again.")
+        raise Problem("SF_ACCESS_TOKEN has a space or line break inside it. Copy it again.")
     p = urllib.parse.urlsplit(url)
     if p.scheme != "https" and not (p.scheme == "http" and p.hostname in LOCAL):
-        raise SalesforceError("SF_INSTANCE_URL has to start with https://, so your token is never sent in the clear.")
+        raise Problem("SF_INSTANCE_URL has to start with https://, so your token is never sent in the clear.")
     if not p.hostname or p.username or p.path or p.query or p.fragment:
-        raise SalesforceError("SF_INSTANCE_URL should be only the address, like https://yourcompany.my.salesforce.com")
+        raise Problem("SF_INSTANCE_URL should be only the address, like https://yourcompany.my.salesforce.com")
     if p.hostname.endswith(".lightning.force.com"):
-        raise SalesforceError("SF_INSTANCE_URL is the browser address. Use the one that ends in my.salesforce.com")
+        raise Problem("SF_INSTANCE_URL is the browser address. Use the one that ends in my.salesforce.com")
     return Salesforce(url, token)
 
 
@@ -455,7 +455,7 @@ def read_csv(path, needs, hint):
         reader = csv.DictReader(f)
         missing = [c for c in needs if c not in (reader.fieldnames or [])]
         if missing:
-            raise SalesforceError(f"{path} has no {missing[0]} column. {hint}")
+            raise Problem(f"{path} has no {missing[0]} column. {hint}")
         return [(reader.line_num, row) for row in reader]
 
 
@@ -465,7 +465,7 @@ def read_list(path):
     for line, row in read_csv(path, ["lead_id", "deal_id"], "Use hand_raisers_off_deal.csv or stranded_leads.csv."):
         pair = full_id(row["lead_id"], "Lead"), full_id(row["deal_id"], "Opportunity")
         if None in pair:
-            raise SalesforceError(f"{path} line {line}: these aren't Salesforce lead and deal ids. "
+            raise Problem(f"{path} line {line}: these aren't Salesforce lead and deal ids. "
                                   "Lists made from a HubSpot export can't be used here.")
         pairs.append(pair)
     return pairs
@@ -478,7 +478,7 @@ def has_approvals(path):
 def cmd_plan(args):
     pairs = list(dict.fromkeys(pair for path in args.lists for pair in read_list(path)))
     if has_approvals(args.out):
-        raise SalesforceError(f"{args.out} already has approvals in it. Use another name, or delete it first.")
+        raise Problem(f"{args.out} already has approvals in it. Use another name, or delete it first.")
     sf = connect()
     me = sf.whoami()
     world = World(sf, pairs)
@@ -512,7 +512,7 @@ def main(argv=None):
     args = p.parse_args(argv)
     try:
         return args.run(args)
-    except SalesforceError as e:
+    except Problem as e:
         print(e, file=sys.stderr)
     except (OSError, csv.Error, UnicodeDecodeError) as e:
         name = getattr(e, "filename", None)

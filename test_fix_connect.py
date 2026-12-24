@@ -12,7 +12,7 @@ class SettingsTests(unittest.TestCase):
             return fd.connect()
 
     def refused(self, *a):
-        with self.assertRaises(fd.SalesforceError) as c:
+        with self.assertRaises(fd.Problem) as c:
             self.connect(*a)
         return str(c.exception)
 
@@ -52,7 +52,7 @@ class PlainErrorTests(FixCase):
 
     def said(self, status, body):
         self.fake.answer_next("GET", status, body)
-        with self.assertRaises(fd.SalesforceError) as c:
+        with self.assertRaises(fd.Problem) as c:
             list(fd.connect().query("SELECT Id FROM Account"))
         text = str(c.exception)
         self.assertNotIn("\n", text)
@@ -105,7 +105,7 @@ class PlainErrorTests(FixCase):
 
 class ConnectionTests(FixCase):
     def query(self):
-        with self.assertRaises(fd.SalesforceError) as c:
+        with self.assertRaises(fd.Problem) as c:
             list(fd.connect().query("SELECT Id FROM Account"))
         return str(c.exception)
 
@@ -167,7 +167,7 @@ class SoapTests(FixCase):
 
     def test_a_fault_is_the_same_plain_line(self):
         with mock.patch.dict(os.environ, {"SF_ACCESS_TOKEN": "old"}):
-            with self.assertRaises(fd.SalesforceError) as c:
+            with self.assertRaises(fd.Problem) as c:
                 fd.connect().whoami()
         self.assertIn("SF_ACCESS_TOKEN", str(c.exception))
         self.assertTrue(c.exception.stop)
@@ -175,7 +175,7 @@ class SoapTests(FixCase):
     def test_an_answer_that_is_not_xml(self):
         for body in ("<html>Log in", ""):
             self.fake.answer_next("SOAP", 200, body)
-            with self.assertRaises(fd.SalesforceError):
+            with self.assertRaises(fd.Problem):
                 fd.connect().whoami()
 
 
