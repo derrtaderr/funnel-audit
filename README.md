@@ -155,7 +155,7 @@ python3 fix_deals.py apply plan.csv --convert-leads
 
 The first line attaches contacts and lists the conversions without running them. Add `--convert-leads` when you want those too. Running either again writes nothing new.
 
-**See the change.** Run `export` and the report again, with `--out after.md`, and compare section 6.
+**See the change.** Run `export` and the report again, with `--out after.md`, and compare section 6. It counts demo requests only. A stranded lead that never asked for a demo lowers section 4 instead.
 
 **Undo it.**
 

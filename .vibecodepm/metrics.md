@@ -42,8 +42,12 @@ grep -c '"found": true' undo.jsonl
 
 ## The number it is meant to move
 
-Section 6 of the report: hand-raisers on a deal, and hand-raisers left off a live deal, before and after. The
-change should equal the verified rows. If it doesn't, something is wrong.
+Section 6 of the report: hand-raisers on a deal, and hand-raisers left off a live deal, before and after. It should
+move by the demo requests put on a deal, and only by those.
+
+It should not be compared with all the people put on a deal. `stranded_leads.csv` also holds leads that never asked
+for a demo, such as webinar leads, and section 6 doesn't count them. Putting one of those on a deal lowers section 4
+(stranded leads) by one.
 
 It is a measure of what marketing can see, not of deals won.
 
@@ -60,3 +64,4 @@ tell us, for example in an issue. Clones and stars don't show use.
 | `done`, `undone` and `found` in the undo record | `apply` and `undo` | `test_fix_apply.CrashTests` |
 | Counts on the last line of `apply` | `apply` | `test_fix_apply.FailureTests` |
 | Section 6 before and after | the report | `test_demo.DemoTests` |
+| What a lead that isn't a demo request moves | the report | `test_demo.SuccessMeasureTests` |

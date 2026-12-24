@@ -11,7 +11,7 @@ phase: flow
 critical_assumption: a person will read the plan and approve rows instead of asking for it to run by itself
 decision: plan, approve in a spreadsheet, apply, read back, undo
 hard_gate: nothing is written without a yes in the approve column
-success_window: the first apply ends with at least one verified row, and the next report shows it
+success_window: the first apply ends with at least one verified row, and the next report shows it if it was a demo request
 ```
 
 # Flow: from a list of missed demo requests to a corrected deal
@@ -29,7 +29,8 @@ success_window: the first apply ends with at least one verified row, and the nex
 4. Open `plan.csv`, read the `why` column, type `yes`, save.
 5. `apply`. Contacts are attached. Conversions are listed.
 6. `apply --convert-leads`, if the person accepts that those are final.
-7. `export` and the report again. Section 6 has moved by the rows that were verified.
+7. `export` and the report again. Section 6 has moved by the demo requests that were put on a deal. Other stranded
+   leads show up as a lower section 4 instead.
 
 ## States
 

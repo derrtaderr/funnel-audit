@@ -13,6 +13,8 @@ from unittest import mock
 
 import demo
 import fix_deals
+import funnel_audit
+from test_fix_plan import PlanCase
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -55,6 +57,39 @@ class DemoTests(DemoCase):
         with mock.patch.dict(os.environ, {"SF_INSTANCE_URL": "https://real.my.salesforce.com", "SF_ACCESS_TOKEN": "real"}):
             self.run_demo()
             self.assertEqual(os.environ["SF_ACCESS_TOKEN"], "real")
+
+
+class SuccessMeasureTests(PlanCase):
+    """Which numbers in the report move for a stranded lead that never asked for a demo (metrics.md)."""
+
+    def numbers(self):
+        self.assertEqual(self.run_cmd("export", "--out", self.path("e"))[0], 0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            funnel_audit.main(["--leads", self.path("e/leads.csv"), "--opps", self.path("e/opportunities.csv"),
+                               "--roles", self.path("e/contact_roles.csv"), "--contacts", self.path("e/contacts.csv"),
+                               "--today", "2026-12-18", "--out", self.path("r.md"), "--fix-lists", self.path("fixes")])
+        with open(self.path("r.md"), encoding="utf-8") as f:
+            text = f.read()
+        return (int(re.search(r"\*\*(\d+) leads were never converted", text).group(1)),
+                int(re.search(r"Hand-raisers on a deal \| (\d+) of", text).group(1)))
+
+    def lowers_section_4_only(self, action):
+        self.org.get("Lead", self.lead).update(LeadSource="Webinar", LastActivityDate="2026-12-01")
+        self.add_lead("Hal", "hal@zed.com", "Zed", LastActivityDate="2026-12-01")  # a demo request with no deal
+        self.assertEqual(self.numbers(), (1, 0))
+        self.assertEqual(self.run_cmd("plan", "--from", self.path("fixes/stranded_leads.csv"), "--out", self.path("plan.csv"))[0], 0)
+        row, = self.read_csv("plan.csv")
+        self.assertEqual(row["action"], action)
+        self.write_csv("plan.csv", [{**row, "approve": "yes"}])
+        self.assertIn("and verified", self.run_cmd("apply", self.path("plan.csv"), "--convert-leads")[1])
+        self.assertEqual(self.numbers(), (0, 0))
+
+    def test_converting_one(self):
+        self.lowers_section_4_only("convert")
+
+    def test_attaching_one(self):
+        self.add_contact("Ann Lee", "ann@acme.com")
+        self.lowers_section_4_only("attach")
 
 
 class ReadmeTests(DemoCase):
