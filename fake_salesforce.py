@@ -285,11 +285,12 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def reply(self, status, body, kind="application/json", headers=None):
+    def reply(self, status, body, kind="application/json", headers=None, cut=False):
         data = body.encode() if isinstance(body, str) else json.dumps(body).encode()
+        self.close_connection = self.close_connection or cut
         self.send_response(status)
         self.send_header("Content-Type", kind)
-        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Content-Length", str(len(data) + cut))
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.end_headers()
@@ -322,9 +323,10 @@ class Handler(BaseHTTPRequestHandler):
             fake.drops.remove(kind)
             self.close_connection = True
             return None
+        cut = False
         if kind in fake.breaks:
-            status, out = fake.breaks.pop(kind)
-        return self.reply(status, out, "text/xml; charset=UTF-8" if self.path == SOAP else "application/json")
+            status, out, cut = fake.breaks.pop(kind)
+        return self.reply(status, out, "text/xml; charset=UTF-8" if self.path == SOAP else "application/json", cut=cut)
 
     def work(self, body):
         fake = self.server.fake
@@ -386,9 +388,9 @@ class FakeSalesforce:
             with self.lock:
                 self.soap(body) if path == SOAP else self.rest(method, path, body)
 
-    def break_after(self, kind, status, body):
-        """Do the next call of this kind, then answer with this error as if it had failed."""
-        self.breaks[kind] = (status, body)
+    def break_after(self, kind, status, body, cut=False):
+        """Do the next call of this kind, then answer with this error as if it had failed, or with only part of it."""
+        self.breaks[kind] = (status, body, cut)
 
     def close(self):
         self.server.shutdown()

@@ -142,8 +142,12 @@ class Salesforce:
             with self._open(req, timeout=TIMEOUT) as r:
                 return r.read()
         except urllib.error.HTTPError as e:
-            with e:
-                raise self._refusal(e.code, e.read()) from None
+            try:
+                with e:
+                    body = e.read()
+            except (OSError, http.client.HTTPException):
+                raise Problem(f"Salesforce's answer was cut off (HTTP {e.code}).", unsure=True) from None
+            raise self._refusal(e.code, body) from None
         except socket.timeout:  # its own class before Python 3.10
             raise Problem("Salesforce didn't answer in time.", unsure=True) from None
         except (OSError, http.client.HTTPException) as e:

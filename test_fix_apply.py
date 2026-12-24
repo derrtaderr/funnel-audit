@@ -899,6 +899,17 @@ class ErrorAfterTheWriteTests(ApplyCase):
                 self.assertNotIn("not written", [e.get("state") for e in self.log()])
                 self.assertIn(self.roles()[0]["Id"], [e.get("role") for e in self.log()])
 
+    def test_a_write_that_landed_behind_an_answer_that_was_cut_off(self):
+        self.add_contact("Ann Lee", "ann@acme.com")
+        for status in (201, 400, 500):
+            with self.subTest(status=status):
+                self.org.tables["OpportunityContactRole"].clear()
+                self.approve()
+                self.fake.break_after("POST", status, "[{", cut=True)
+                self.apply()
+                self.assertIn("1 found", self.out)
+                self.assertIn(self.roles()[0]["Id"], [e.get("role") for e in self.log()])
+
     def test_a_conversion_that_landed_behind_a_fault(self):
         self.approve()
         self.fake.break_after("convertLead", 500, soap_fault())
