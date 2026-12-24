@@ -121,5 +121,110 @@ class ConvertTests(ApplyCase):
         self.assertIn("already done", self.out)
 
 
+class ChangedSinceThePlanTests(ApplyCase):
+    def refused(self, *words):
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, self.fake.writes), (1, []), self.out)
+        for w in words:
+            self.assertIn(w, self.out)
+
+    def test_each_fact_the_person_saw(self):
+        deal, lead = self.org.get("Opportunity", self.deal), self.org.get("Lead", self.lead)
+        for row, field, new, said in ((deal, "StageName", "Negotiation", "deal stage was 'Proposal', now 'Negotiation'"),
+                                      (deal, "Amount", 1.0, "deal amount"), (deal, "Name", "Other", "deal name"),
+                                      (lead, "Email", "ann@new.acme.com", "email"), (lead, "Company", "Acme GmbH", "company"),
+                                      (lead, "Name", "Ann Li", "lead name")):
+            with self.subTest(field=field, new=new):
+                old = row[field]
+                self.approve()
+                row[field] = new
+                self.refused(said, "Run plan again")
+                row[field] = old
+
+    def test_the_contact_moved_to_another_account(self):
+        ann = self.add_contact("Ann", "ann@acme.com")
+        self.approve()
+        self.org.get("Contact", ann)["AccountId"] = self.org.add("Account", Name="Globex")
+        self.refused("action was 'attach', now 'convert'")
+
+    def test_a_contact_appeared_so_converting_would_make_a_second_one(self):
+        self.approve()
+        self.add_contact("Ann", "ann@acme.com")
+        self.refused("action was 'convert', now 'attach'")
+
+    def test_gone_lost_or_converted_somewhere_else(self):
+        self.approve()
+        self.org.get("Opportunity", self.deal).update(IsClosed=True, StageName="Closed Lost")
+        self.refused("lost")
+        self.org.get("Opportunity", self.deal).update(IsClosed=False, StageName="Proposal")
+        self.org.get("Lead", self.lead).update(IsConverted=True, ConvertedContactId=None)
+        self.refused("Already converted")
+        del self.org.tables["Lead"][self.lead]
+        self.refused("deleted")
+
+    def test_now_on_another_deal_at_the_company(self):
+        ann = self.add_contact("Ann", "ann@acme.com")
+        other = self.add_deal("Acme expansion", self.acct)
+        self.approve(only=[self.deal])
+        self.attach(ann, other)
+        self.refused("Acme expansion")
+
+    def test_a_new_live_deal_or_lookalike_account(self):
+        self.approve()
+        other = self.add_deal("Acme expansion", self.acct)
+        self.refused("new live deal", other)
+        del self.org.tables["Opportunity"][other]
+        twin = self.org.add("Account", Name="Acme")
+        self.refused("another account", twin)
+
+    def test_a_match_that_got_weaker(self):
+        self.approve()
+        self.org.get("Account", self.acct)["Website"] = None
+        self.refused("matched by was 'email domain', now 'company name'")
+
+    def test_a_lead_source_the_plan_did_not_mention(self):
+        self.org.get("Opportunity", self.deal)["LeadSource"] = "Webinar"
+        self.approve()
+        self.org.get("Opportunity", self.deal)["LeadSource"] = None
+        self.refused("lead source")
+
+    def test_an_edited_deal_id_does_not_match_its_own_row(self):
+        other = self.add_deal("Acme renewal", self.acct, Amount=48000.0)
+        rows = self.approve(only=[self.deal])
+        for r in rows:
+            r["deal_id"] = other
+        self.write_csv("plan.csv", rows)
+        self.refused("Run plan again")
+
+    def test_a_skipped_row_can_not_be_approved(self):
+        self.org.get("Opportunity", self.deal).update(IsClosed=True)
+        self.approve()
+        self.org.get("Opportunity", self.deal).update(IsClosed=False)
+        self.refused("skipped")
+
+    def test_changes_made_by_our_own_earlier_rows_do_not_count(self):
+        # The first conversion fills the lead source and adds a contact on the domain.
+        self.org.get("Account", self.acct)["Website"] = None
+        bo = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
+        self.approve((self.lead, self.deal), (bo, self.deal))
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
+    def test_a_spreadsheet_that_rewrites_the_amount_is_fine(self):
+        self.add_contact("Ann", "ann@acme.com")
+        rows = self.approve()
+        rows[0]["deal_amount"] = "48,000.00"
+        self.write_csv("plan.csv", rows)
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+
+    def test_formula_guarded_text_is_not_a_change(self):
+        self.org.get("Opportunity", self.deal)["Name"] = "=Acme"
+        self.add_contact("Ann", "ann@acme.com")
+        self.approve()
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+
+
 if __name__ == "__main__":
     unittest.main()

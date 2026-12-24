@@ -297,7 +297,8 @@ def cmd_export(args):
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
            "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
            "fills_lead_source", "org_id"]
-STRONG = ("email", "email domain")  # good enough to propose without a person's look
+STRENGTH = ("email", "email domain", "company name", "nothing")  # strongest first
+STRONG = STRENGTH[:2]  # good enough to propose
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
 
 
@@ -549,12 +550,42 @@ def converted_status(sf, wanted):
     return wanted or names[0]
 
 
+SHOWN = ["lead_name", "email", "company", "action", "contact_id", "deal_name", "deal_stage", "deal_amount", "account_id",
+         "account_name"]
+
+
+def changes(row, live):
+    """What is different now from what the person approved. Only things that matter to the approval count."""
+    out = []
+    for c in SHOWN:
+        was, now = (row[c] or "").strip(), safe_cell(live[c]).strip()
+        same = fa.money(was) == fa.money(now) and bool(was) == bool(now) if c == "deal_amount" else was == now
+        if not same:
+            out.append(f"{c.replace('_', ' ')} was '{was}', now '{now}'")
+    if row["matched_by"] not in STRENGTH or STRENGTH.index(live["matched_by"]) > STRENGTH.index(row["matched_by"]):
+        out.append(f"matched by was '{row['matched_by']}', now '{live['matched_by']}'")
+    for c, what in (("other_deals", "there is a new live deal"), ("other_accounts", "another account now looks the same")):
+        new = set(live[c].split()) - set((row[c] or "").split())
+        if new:
+            out.append(f"{what} ({', '.join(sorted(new))})")
+    if live["fills_lead_source"] and safe_cell(live["fills_lead_source"]) != row["fills_lead_source"]:
+        out.append(f"it would now fill the deal's lead source with '{live['fills_lead_source']}'")
+    return out
+
+
 def apply_row(sf, row, status):
     """Do one approved row. Returns what happened, in a few words."""
     world = World(sf, [(row["lead_id"], row["deal_id"])])
     live = next(r for r in plan_lead(world, row["lead_id"], [row["deal_id"]]) if r["deal_id"] == row["deal_id"])
     if live.get("on") == row["deal_id"]:
         return "already done"
+    if live["status"] == SKIPPED:
+        raise Problem(live["why"])
+    if row["status"] == SKIPPED:
+        raise Problem("The plan skipped this row. Run plan again.")
+    changed = changes(row, live)
+    if changed:
+        raise Problem(f"Changed since the plan: {'; '.join(changed)}. Run plan again.")
     if live["action"] == "convert":
         if not status:
             return "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
