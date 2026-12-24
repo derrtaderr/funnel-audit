@@ -735,6 +735,15 @@ class UnknownWriteTests(ApplyCase):
         self.refused_every_time()
         self.assertIn("no luck. The write may", self.out)
 
+    def test_a_row_that_keeps_failing_can_be_left_out(self):
+        self.refused_every_time()
+        self.assertIn("If the same row fails again, clear its yes and carry on with the others", self.out)
+        rows = self.read_csv("plan.csv")
+        self.write_csv("plan.csv", [{**r, "approve": "yes" if r["lead_id"] == self.bo_lead else ""} for r in rows])
+        self.much_later()
+        self.apply()
+        self.assertEqual((self.code, [r["ContactId"] for r in self.roles()]), (0, [self.bo]), self.out)
+
     def test_the_message_names_the_undo_record_to_keep_using(self):
         # A plan moved or made again in another folder starts a new undo record, which knows nothing of the wait.
         self.approve()
