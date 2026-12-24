@@ -163,6 +163,12 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.org.get("Contact", ann)["AccountId"] = self.org.add("Account", Name="Globex")
         self.refused("action was 'attach', now 'convert'")
 
+    def test_the_contact_was_renamed(self):
+        ann = self.add_contact("Ann Lee", "ann@acme.com")
+        self.assertEqual(self.approve()[0]["contact_name"], "Ann Lee")
+        self.org.get("Contact", ann)["Name"] = "Bo Diaz"
+        self.refused("contact name was 'Ann Lee', now 'Bo Diaz'", "Run plan again")
+
     def test_a_contact_appeared_so_converting_would_make_a_second_one(self):
         self.approve()
         self.add_contact("Ann", "ann@acme.com")

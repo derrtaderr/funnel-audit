@@ -382,7 +382,7 @@ def cmd_export(args):
 # --- plan ----------------------------------------------------------------------------------------------------
 
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
-           "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
+           "deal_amount", "account_id", "account_name", "contact_id", "contact_name", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
            "same_email", "same_name", "fills_lead_source", "org_id"]
 STRENGTH = ("email", "email domain", "colleague's domain", "company name", "nothing")  # strongest first
 STRONG = STRENGTH[:2]  # good enough to propose
@@ -647,7 +647,8 @@ def plan_row(world, lead_id, deal_id, others):
         if fills:
             effects += f" The deal's lead source is blank and will be filled with '{fills}'."
     return {**base_row(world, lead_id, deal_id), "status": PROPOSED if how in STRONG and not ask else ASK,
-            "action": "attach" if contact else "convert", "contact_id": contact and contact["Id"], "matched_by": how,
+            "action": "attach" if contact else "convert", "contact_id": contact and contact["Id"],
+            "contact_name": contact and contact["Name"], "matched_by": how,
             "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
             "other_accounts": " ".join(lookalikes), "fills_lead_source": fills,
             "same_name": " ".join(sorted(namesakes)),
@@ -929,7 +930,7 @@ def converted_status(sf, wanted):
     return wanted or names[0]
 
 
-SHOWN = ["lead_name", "email", "company", "action", "contact_id", "deal_name", "deal_stage", "deal_amount", "account_id",
+SHOWN = ["lead_name", "email", "company", "action", "contact_id", "contact_name", "deal_name", "deal_stage", "deal_amount", "account_id",
          "account_name"]
 
 

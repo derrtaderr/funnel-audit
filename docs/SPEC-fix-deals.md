@@ -101,7 +101,7 @@ approved rows for one person on one deal (the same email or the same contact): o
 `plan` will not overwrite a plan that already has approvals in it.
 
 **6. What "changed since the plan" means.** `apply` refuses a row when the lead's name, email or company, the
-contact, the action, or the deal's name, stage, amount or account is different from the plan; when a new live
+contact or its name, the action, or the deal's name, stage, amount or account is different from the plan; when a new live
 deal, a new account with the same name or domain, or a new contact with the lead's email has appeared, on any account
 or none; when someone who may be this person (same name, same last name on the deal, or a contact on the deal that
 can't be read) has turned up on the deal or the account; when the match is weaker than it was; or when
