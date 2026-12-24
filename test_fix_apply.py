@@ -1,4 +1,5 @@
 import csv
+import errno
 import json
 import os
 import subprocess
@@ -395,6 +396,42 @@ class UndoRecordTests(ApplyCase):
         held.close()
         self.apply()
         self.assertEqual(self.code, 0, self.out)
+
+
+class DiskTests(ApplyCase):
+    """A save that fails is not a file that couldn't be read."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_contact("Ann Lee", "ann@acme.com")
+        self.approve()
+
+    def full_disk_on_save(self, n):
+        real, calls = os.fsync, []
+
+        def fsync(fd):
+            calls.append(fd)
+            if len(calls) == n:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            real(fd)
+        with mock.patch.object(os, "fsync", fsync):
+            self.apply()
+        self.assertEqual(self.code, 1)
+        self.assertNotIn("Couldn't read", self.out)
+        self.assertIn("Couldn't save", self.out)
+        self.assertIn("undo.jsonl", self.out)
+        self.assertIn("No space left", self.out)
+
+    def test_before_the_write(self):
+        self.full_disk_on_save(2)  # the first is the folder of the new file
+        self.assertEqual(self.fake.writes, [])
+
+    def test_after_the_write_it_says_which_one_and_the_next_run_recovers(self):
+        self.full_disk_on_save(3)
+        self.assertEqual(len(self.roles()), 1)
+        self.assertIn("Run the same command again", self.out)
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1), self.out)
 
 
 class ReadBackTests(ApplyCase):

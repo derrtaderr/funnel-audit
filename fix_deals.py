@@ -10,6 +10,7 @@ SF_INSTANCE_URL and an access token from SF_ACCESS_TOKEN. Nothing is written unt
     python3 fix_deals.py undo undo.jsonl
 """
 import argparse
+import contextlib
 import csv
 import datetime as dt
 import http.client
@@ -323,11 +324,20 @@ def write_csv(path, header, rows):
     The mark utf-8-sig adds at the start is what makes Excel read accented names correctly.
     """
     tmp = path + ".part"
-    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
-        w = csv.writer(f)
-        w.writerow(header)
-        w.writerows([safe_cell(v) for v in row] for row in rows)
-    os.replace(tmp, path)
+    try:
+        with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(header)
+            w.writerows([safe_cell(v) for v in row] for row in rows)
+        os.replace(tmp, path)
+    except OSError as e:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise not_saved(path, e) from None
+
+
+def not_saved(path, e):
+    return Problem(f"Couldn't save {path}: {e.strerror or e}.", stop=True)
 
 
 # --- export --------------------------------------------------------------------------------------------------
@@ -673,9 +683,12 @@ class UndoLog:
 
     def write(self, eid, **fields):
         fields = {"id": eid, **fields, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
-        self.f.write(json.dumps(fields) + "\n")
-        self.f.flush()
-        os.fsync(self.f.fileno())
+        try:
+            self.f.write(json.dumps(fields) + "\n")
+            self.f.flush()
+            os.fsync(self.f.fileno())
+        except OSError as e:
+            raise not_saved(self.path, e) from None
         self.entries.setdefault(eid, {}).update(fields)
 
     def start(self, **fields):
@@ -717,7 +730,8 @@ class UndoLog:
         return count["unknown"]
 
     def close(self):
-        self.f.close()
+        with contextlib.suppress(OSError):  # each line was already saved, or its failure was already said
+            self.f.close()
 
 
 def sound(e):
@@ -862,7 +876,11 @@ def apply_row(sf, log, user, row, status):
         if not done:
             raise Unknown(f"{e} The write may or may not have happened, and may still finish. "
                           "Wait a few minutes and run apply again. It looks before it writes.") from None
-    log.write(entry, **done)
+    try:
+        log.write(entry, **done)
+    except Problem as e:
+        raise Unknown(f"Salesforce made the change, but it isn't in the undo record. {e} "
+                      "Run the same command again once that is fixed. It looks before it writes.") from None
     try:
         roles = roles_of(sf, log.entries[entry], live["email"])
         for r in roles:
@@ -1053,7 +1071,7 @@ def main(argv=None):
         return 130
     except (OSError, csv.Error, UnicodeDecodeError) as e:
         name = getattr(e, "filename", None)
-        print(clean(f"Couldn't use {name}: {e.strerror}" if name else f"Couldn't read that file: {e}"), file=sys.stderr)
+        print(clean(f"Couldn't use {name}: {e.strerror}" if name else f"Couldn't read or save a file: {e}"), file=sys.stderr)
     return 1
 
 

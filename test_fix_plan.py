@@ -1,5 +1,8 @@
 import csv
+import errno
+import os
 import unittest
+from unittest import mock
 
 import fix_deals as fd
 from fix_case import FixCase
@@ -302,6 +305,14 @@ class ListTests(PlanCase):
         self.assertIn("approv", out)
         with open(self.path("plan.csv"), "rb") as f:
             self.assertEqual(f.read(), before)
+
+    def test_a_plan_that_can_not_be_saved_says_so_and_leaves_nothing(self):
+        self.write_csv("list.csv", [{"lead_id": self.lead, "deal_id": self.deal}])
+        with mock.patch.object(fd.os, "replace", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual((code, os.listdir(self.dir)), (1, ["list.csv"]))
+        self.assertIn("Couldn't save", out)
+        self.assertIn("plan.csv", out)
 
     def test_blank_rows_in_a_list_are_skipped(self):
         with open(self.path("list.csv"), "w") as f:
