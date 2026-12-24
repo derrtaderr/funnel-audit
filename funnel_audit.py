@@ -519,10 +519,11 @@ MATCH = {"id": "linked company", "dom": "email domain", "name": "company name"}
 
 
 def write_fix_lists(r, folder):
+    """The mark utf-8-sig adds at the start of each file is what makes Excel read accented names correctly."""
     os.makedirs(folder, exist_ok=True)
     files = {}
     p = os.path.join(folder, "stranded_leads.csv")
-    with open(p, "w", newline="") as f:
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["lead_id", "email", "company", "last_activity", "deal_id", "deal", "stage", "amount", "matched_by"])
         for l, o, how in sorted(r["stranded"], key=lambda x: -money(x[1].get("amount"))):
@@ -531,7 +532,7 @@ def write_fix_lists(r, folder):
     files["stranded_leads"] = p
     if r["links_supplied"]:
         p = os.path.join(folder, "deals_no_contact.csv")
-        with open(p, "w", newline="") as f:
+        with open(p, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             w.writerow(["deal_id", "deal", "account", "stage", "state", "amount", "created"])
             for o in sorted(r["no_people"], key=lambda o: (r["state"][o["id"]] != "won", -money(o.get("amount")))):
@@ -539,7 +540,7 @@ def write_fix_lists(r, folder):
                             o.get("amount", ""), o.get("created", "")])
         files["deals_no_contact"] = p
     p = os.path.join(folder, "hand_raisers_off_deal.csv")
-    with open(p, "w", newline="") as f:
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["lead_id", "email", "company", "created", "deal_id", "deal", "stage", "amount"])
         for l, o in r["hr_off_deal"]:
@@ -568,7 +569,7 @@ def main(argv=None):
               since=parse_date(a.since) if a.since else None, hand_raiser=a.hand_raiser)
     text = report(r)
     if a.out:
-        with open(a.out, "w") as f:
+        with open(a.out, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"Report written to {a.out}")
     else:

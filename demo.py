@@ -39,7 +39,7 @@ def measure(when):
     run(funnel_audit, "--leads", f"{OUT}/leads.csv", "--opps", f"{OUT}/opportunities.csv", "--roles", f"{OUT}/contact_roles.csv",
         "--contacts", f"{OUT}/contacts.csv", "--today", "2026-12-18", "--out", f"{OUT}/report.md", "--fix-lists", f"{OUT}/fixes",
         show=False)
-    with open(f"{OUT}/report.md") as f:
+    with open(f"{OUT}/report.md", encoding="utf-8") as f:
         for line in re.findall(r"\| (Hand-raisers (?:on a deal|left off) ?.*) \|", f.read()):
             print(line)
 

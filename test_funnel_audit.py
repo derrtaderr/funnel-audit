@@ -157,6 +157,18 @@ class NewMeasureTests(unittest.TestCase):
         self.assertTrue(r["links_supplied"])
         self.assertEqual(r["n_no_people"], 1)
 
+    def test_files_keep_accented_names_in_excel(self):
+        leads = [{"id": "l", "email": "zo\u00eb@acme.com", "company": "Zo\u00eb \u6797", "converted": "false", "created": "2026-05-01",
+                  "last_activity": "2026-12-01", "source": "Demo Request"}]
+        opps = [{"id": "o", "name": "Zo\u00eb \u6797", "account": "Zo\u00eb \u6797", "created": "2026-06-01", "stage": "Proposal"}]
+        r = fa.audit(leads, opps, [], [], today=TODAY)
+        with tempfile.TemporaryDirectory() as d:
+            for name, path in fa.write_fix_lists(r, d).items():
+                with self.subTest(name=name), open(path, "rb") as f:
+                    text = f.read()
+                    self.assertTrue(text.startswith(b"\xef\xbb\xbf"))
+                    self.assertIn("Zo\u00eb \u6797".encode(), text)
+
     def test_fix_lists_written(self):
         leads = [{"id": "l", "email": "l@acme.com", "company": "Acme", "created": "2026-06-01",
                   "last_activity": "2026-12-01", "deal_ids": ""}]
