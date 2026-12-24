@@ -1140,10 +1140,13 @@ def cmd_undo(args):
     try:
         unknown = log.settle(sf, me["user"])
         made = [(i, e) for i, e in log.entries.items() if e["state"] == "done"]
-        count, unsaved = Counter(), False
+        count, unsaved, names = Counter(), False, {}
+        with contextlib.suppress(Problem):  # the record holds only ids, and undo works without the names
+            names = by_id(sf.find("Contact", ["Name"], "Id", {e["contact"] for _, e in made}))
         for eid, e in made:
+            who = f"contact {names[e['contact']]['Name']} ({e['contact']})" if e["contact"] in names else f"contact {e['contact']}"
             if e["action"] == "convert":
-                print(f"lead {e['lead']}: converted to contact {e['contact']} on deal {e['deal']}. This can't be undone.")
+                print(clean(f"lead {e['lead']}: converted to {who} on deal {e['deal']}. This can't be undone."))
                 continue
             stop = False
             try:
@@ -1157,7 +1160,7 @@ def cmd_undo(args):
                     words, stop = f"{words.capitalize()}, but that couldn't be saved. Run undo again. {p}", True
                     unsaved = True
             count[kind] += 1
-            print(f"contact {e['contact']} on deal {e['deal']}: {words}")
+            print(clean(f"{who} on deal {e['deal']}: {words}"))
             if stop:
                 break
     finally:

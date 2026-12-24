@@ -36,6 +36,30 @@ class UndoTests(UndoCase):
         self.assertEqual((self.code, [r["Id"] for r in self.roles()]), (0, [self.theirs]), self.out)
         self.assertIn("1 removed", self.out)
 
+    def test_it_names_the_contact_that_was_taken_off(self):
+        self.org.get("Contact", self.ann)["Name"] = "Bo\x1b[2J Diaz"
+        self.applied()
+        self.undo()
+        self.assertIn(f"contact Bo[2J Diaz ({self.ann}) on deal {self.deal}: removed", self.out)
+
+    def test_a_contact_that_can_not_be_looked_up_is_still_taken_off(self):
+        self.applied()
+        self.org.hide(self.ann, self.org.user_id)
+        self.undo()
+        self.assertEqual((self.code, self.made()), (0, None), self.out)
+        self.assertIn(f"contact {self.ann} on deal {self.deal}: removed", self.out)
+        self.org.hidden.clear()
+        self.apply()
+        real = fd.Salesforce.find
+
+        def find(sf, kind, *rest, **kw):
+            if kind == "Contact":
+                raise fd.Problem("Salesforce couldn't answer (HTTP 503). Try again later.")
+            return real(sf, kind, *rest, **kw)
+        with mock.patch.object(fd.Salesforce, "find", find):
+            self.undo()
+        self.assertEqual((self.code, self.made()), (0, None), self.out)
+
     def test_a_second_undo_does_nothing(self):
         self.applied()
         self.undo()
