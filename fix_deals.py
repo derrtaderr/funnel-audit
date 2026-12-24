@@ -469,7 +469,8 @@ class World:
                        for r in self.roles_on.get(deal["Id"], ())})
         said = []
         for contact, (name, email, on) in people.items():
-            if contact == own or not name_key(name) or name_key(name) != name_key(lead["Name"]):
+            same = name_key(name) and name_key(name) == name_key(lead["Name"])
+            if contact == own or not (same or on and share_last_name(name, lead["Name"])):
                 continue
             where = "is already on this deal" if on else "is on this account, but not on this deal"
             if on:
@@ -478,7 +479,7 @@ class World:
                 then = f"they have two contacts, and this row puts {own} on the deal"
             else:
                 then = "leave this row blank and add that contact to the deal by hand: converting would make a second contact"
-            said.append(f"{name} ({contact}, {email or 'no email'}) has the same name and {where}. If that's the same person, {then}.")
+            said.append(f"{name} ({contact}, {email or 'no email'}) has the same {'name' if same else 'last name'} and {where}. If that's the same person, {then}.")
         return said
 
     def match(self, lead, deal):
@@ -529,6 +530,18 @@ NO_ACCENT = str.maketrans({"\u00f8": "o", "\u0142": "l", "\u0111": "d", "\u0131"
 def name_key(name):
     """A person's name to compare, however it was typed."""
     return re.sub(r"[\W_]+", "", plain(name))
+
+
+def share_last_name(a, b):
+    """Whether the last name of one is among the names after the first of the other. Two-part names may be typed as one."""
+    def after_first(name):
+        words = re.findall(r"[^\W_]+", re.sub("['\u2018\u2019`]", "", plain(name)))
+        while len(words) > 1 and words[-1] in ("jr", "sr", "ii", "iii", "iv"):
+            words.pop()
+        words = words[1:] or words
+        return words[-1:], words + [x + y for x, y in zip(words, words[1:])]
+    (last_a, all_a), (last_b, all_b) = after_first(a), after_first(b)
+    return bool(set(last_a) & set(all_b) or set(last_b) & set(all_a))
 
 
 def longest_word(name):

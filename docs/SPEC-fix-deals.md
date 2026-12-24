@@ -75,6 +75,8 @@ These also go to a person, however strong the match is:
 - a contact on the account, or on any role of the deal, has the lead's name (ignoring case, accents, spacing and
   punctuation) and isn't the contact the row uses. People are matched by email, so someone on the deal under another
   email, or none, would otherwise be converted into a second contact
+- a contact on a role of the deal shares the lead's last name ("A. Lee" and "Ann Lee"). On the account alone that is
+  no reason, because two people at one company often do
 
 "Live" means open, or won and created on or after the lead. That is the report's meaning, plus older deals
 that are still open.

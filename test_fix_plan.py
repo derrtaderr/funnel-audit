@@ -233,6 +233,25 @@ class SamePersonOtherEmailTests(PlanCase):
         self.add_contact("Ann Lee", "ann@acme.com")
         self.assertEqual(self.plan()[0]["status"], "proposed")
 
+    def test_same_last_name_on_the_deal(self):
+        for lead, name in (("Ann Lee", "A. Lee"), ("Ann Lee", "Annie Lee"), ("Ann Lee", "Bob LEE"), ("Ann Lee", "Lee"),
+                           ("Ann Lee Jr.", "Ann M Lee"), ("Ann Lee", "Bob Lee III"), ("Mar\u00eda Garc\u00eda L\u00f3pez", "Maria Garcia"),
+                           ("Ann Smith-Jones", "Ann Jones"), ("Ann O'Brien", "Bob O Brien"), ("Ann De Luca", "Bob DeLuca")):
+            with self.subTest(lead=lead, name=name):
+                self.org.tables["OpportunityContactRole"].clear()
+                self.org.tables["Contact"].clear()
+                self.org.get("Lead", self.lead)["Name"] = lead
+                contact = self.add_contact(name, "x@acme.com")
+                self.assertEqual(self.plan()[0]["status"], "proposed", "on the account alone it's no reason")
+                self.attach(contact)
+                self.looked_at(f"{name} ({contact}, x@acme.com) has the same last name and is already on this deal",
+                               "If that's the same person, leave this row blank")
+
+    def test_another_last_name_on_the_deal_is_no_reason(self):
+        for name in ("Ann Ray", "Lee Ray", "Ann Slee", "Ann"):
+            self.attach(self.add_contact(name, None))
+        self.assertEqual(self.plan()[0]["status"], "proposed")
+
     def test_names_with_nothing_to_compare_are_not_the_same(self):
         self.org.get("Lead", self.lead)["Name"] = "."
         self.attach(self.add_contact("-", "bo@acme.com"))
