@@ -599,6 +599,38 @@ class ReadBackTests(ApplyCase):
         self.fake.rest = rest
         self.not_verified("does not show on the deal")
 
+    def test_someone_with_the_same_name_added_at_the_same_moment_is_reported(self):
+        def someone_else(name):
+            self.fake.on_write = lambda: None
+            self.new = self.add_contact(name, "x@gmail.com")
+            self.attach(self.new)
+        for contact, added in (("Ann Lee", "ANN LEE"), ("Bo Diaz", "Ann Lee"), ("Bo Diaz", "Bo Diaz"), (None, "Ann Lee")):
+            with self.subTest(contact=contact, added=added):
+                for kind in ("Contact", "OpportunityContactRole"):
+                    self.org.tables[kind].clear()
+                if contact:
+                    self.add_contact(contact, "ann@acme.com")
+                self.attach(self.add_contact("Zed", None))
+                self.approve()
+                self.fake.on_write = lambda added=added: someone_else(added)
+                self.apply("--convert-leads")
+                self.assertEqual(self.code, 1, self.out)
+                self.assertIn(f"WRITTEN BUT NOT VERIFIED: {added} ({self.new}, x@gmail.com) was added to the deal at the same moment",
+                              self.out)
+                os.unlink(self.path("undo.jsonl"))
+                self.org.get("Lead", self.lead).update(IsConverted=False, ConvertedContactId=None, ConvertedOpportunityId=None)
+
+    def test_someone_the_plan_listed_or_with_another_name_is_not_reported(self):
+        self.attach(self.add_contact("Ann Lee", "old@gmail.com"))
+        self.approve()
+
+        def someone_else():
+            self.fake.on_write = lambda: None
+            self.attach(self.add_contact("Cy Hart", None))
+        self.fake.on_write = someone_else
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+
     def test_a_deal_that_goes_out_of_sight_is_not_called_changed(self):
         self.fake.on_write = lambda: self.org.hide(self.deal, self.org.user_id)
         self.not_verified("The deal was deleted, or you can't see it")

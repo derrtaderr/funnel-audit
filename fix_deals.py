@@ -1042,11 +1042,11 @@ def apply_row(sf, log, user, row, status, yes):
         raise Unknown(f"Salesforce made the change, but it isn't in the undo record. {e} "
                       "Run the same command again once that is fixed. It looks before it writes.") from None
     try:
-        roles = roles_of(sf, log.entries[entry], live["email"])
+        roles, twins = roles_of(sf, log.entries[entry], live)
         for r in roles:
             if r["Id"] == log.entries[entry].get("role"):  # as it was made, so undo can tell if someone changes it later
                 log.write(entry, role_name=r["Role"], primary=r["IsPrimary"])
-        wrong = read_back(sf, roles, world.deals[live["deal_id"]])
+        wrong = read_back(sf, roles, twins, world.deals[live["deal_id"]])
         if not wrong and not done.get("found"):
             log.write(entry, verified=True)
     except Problem as e:
@@ -1059,13 +1059,19 @@ def apply_row(sf, log, user, row, status, yes):
     return "written", f"{live['action']}ed and verified"
 
 
-def roles_of(sf, entry, email):
-    """Every contact role this person has on the deal, also under a second contact with the same email."""
-    rows = sf.find("OpportunityContactRole", ["ContactId", "Contact.Email", "Role", "IsPrimary"], "OpportunityId", [entry["deal"]])
-    return [r for r in rows if r["ContactId"] == entry["contact"] or lower(email) and lower(cell(r, "Contact.Email")) == lower(email)]
+def roles_of(sf, entry, live):
+    """This person's contact roles on the deal, also under a second contact with the same email, and the roles of people
+    with the same name who weren't on it when the row was checked."""
+    rows = sf.find("OpportunityContactRole", ["ContactId", "Contact.Name", "Contact.Email", "Role", "IsPrimary"], "OpportunityId",
+                   [entry["deal"]])
+    email = lower(live["email"])
+    mine = [r for r in rows if r["ContactId"] == entry["contact"] or email and lower(cell(r, "Contact.Email")) == email]
+    twins = [r for r in rows if r not in mine and r["ContactId"] not in live["people"]
+             and any(same_name(cell(r, "Contact.Name"), n) for n in (live["lead_name"], live["contact_name"]))]
+    return mine, twins
 
 
-def read_back(sf, roles, before):
+def read_back(sf, roles, twins, before):
     """What is wrong after a write. Empty means the person is on the deal and nothing else on it moved."""
     now = sf.find("Opportunity", list(LEFT_ALONE), "Id", [before["Id"]])
     if not now:
@@ -1074,6 +1080,9 @@ def read_back(sf, roles, before):
     if len(roles) > 1:
         wrong.append(f"the person is on the deal {len(roles)} times (contact roles {', '.join(r['Id'] for r in roles)}). Someone "
                      f"or another run added them at the same moment. Remove the extra one by hand at {sf.url}/{before['Id']}")
+    wrong += [f"{cell(r, 'Contact.Name')} ({r['ContactId']}, {cell(r, 'Contact.Email') or 'no email'}) was added to the deal at the "
+              f"same moment and has the same name. If that's the same person, take one of them off by hand at {sf.url}/{before['Id']}"
+              for r in twins]
     wrong += [f"the deal's {name} changed, probably by automation in your org" for field, name in LEFT_ALONE.items()
               if now[0].get(field) != before[field]]
     return wrong

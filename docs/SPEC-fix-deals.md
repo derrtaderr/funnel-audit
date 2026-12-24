@@ -156,14 +156,14 @@ and amount are what they were before. A write that got no clear answer and was f
 not "written", because someone may have done it by hand. If automation in the org changed one of them, the row says
 so. If the person
 is on the deal more than once, by the same contact or by two contacts with one email, the row says so and a person
-removes the extra one.
+removes the extra one. The same goes for a contact with the same name that wasn't there when the row was checked.
 
 If Salesforce confirmed a contact role but it can't be read back, a later run doesn't add it again. It gives the id
 to a person.
 
 Two runs with the same undo file can't run at once: the second is refused. Two runs with different undo files aren't
 locked against each other, and on Windows no two runs are. They could both add one person at the same moment. The
-read-back above is what catches it.
+read-back above is what catches it, if the two contacts share an email or a typed name.
 
 **10. Failures.** One bad row doesn't stop the others. An expired token or a used-up request limit does, because
 every later row would fail too. So does a write whose result is unknown. Any refused, failed, unknown or unverified
