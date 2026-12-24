@@ -333,7 +333,7 @@ def cmd_export(args):
 
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
            "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
-           "fills_lead_source", "org_id"]
+           "same_email", "fills_lead_source", "org_id"]
 STRENGTH = ("email", "email domain", "colleague's domain", "company name", "nothing")  # strongest first
 STRONG = STRENGTH[:2]  # good enough to propose
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
@@ -524,7 +524,8 @@ def plan_row(world, lead_id, deal_id, others):
     return {**base_row(world, lead_id, deal_id), "status": PROPOSED if how in STRONG and not ask else ASK,
             "action": "attach" if contact else "convert", "contact_id": contact and contact["Id"], "matched_by": how,
             "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
-            "other_accounts": " ".join(lookalikes), "fills_lead_source": fills}
+            "other_accounts": " ".join(lookalikes), "fills_lead_source": fills,
+            "same_email": " ".join(sorted(c["Id"] for c in world.contacts_with.get(lower(lead["Email"]), ())))}
 
 
 def read_csv(path, needs, hint):
@@ -710,7 +711,7 @@ def read_plan(path, org):
 
 
 def check_plan(path, org):
-    lines = read_csv(path, COLUMNS, "Use the file that plan wrote.")
+    lines = read_csv(path, COLUMNS, "Use the file that plan wrote. If it came from an older version, run plan again.")
     for line, row in lines:
         if row["org_id"] != org:
             raise Problem(f"{path} line {line} was planned for another Salesforce org. Run plan again on this one.")
@@ -747,7 +748,8 @@ def changes(row, live):
             out.append(f"{c.replace('_', ' ')} was '{was}', now '{now}'")
     if row["matched_by"] not in STRENGTH or STRENGTH.index(live["matched_by"]) > STRENGTH.index(row["matched_by"]):
         out.append(f"matched by was '{row['matched_by']}', now '{live['matched_by']}'")
-    for c, what in (("other_deals", "there is a new live deal"), ("other_accounts", "another account now looks the same")):
+    for c, what in (("other_deals", "there is a new live deal"), ("other_accounts", "another account now looks the same"),
+                    ("same_email", "there is another contact with this email")):
         new = set(live[c].split()) - set((row[c] or "").split())
         if new:
             out.append(f"{what} ({', '.join(sorted(new))})")

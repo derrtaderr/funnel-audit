@@ -188,6 +188,25 @@ class ChangedSinceThePlanTests(ApplyCase):
         twin = self.org.add("Account", Name="Acme")
         self.refused("another account", twin)
 
+    def test_a_contact_with_the_same_email_added_since(self):
+        # On no account, on another account, and a second one on this account.
+        for account in (None, self.org.add("Account", Name="Globex")):
+            with self.subTest(account=account):
+                self.org.tables["Contact"].clear()
+                self.approve()
+                new = self.org.add("Contact", Name="Ann Lee", Email="ANN@acme.com", AccountId=account)
+                self.refused("another contact with this email", new)
+        self.org.tables["Contact"].clear()
+        self.add_contact("Ann Lee", "ann@acme.com", CreatedDate="2020-01-01T00:00:00.000+0000")
+        self.approve()
+        self.refused("another contact with this email", self.add_contact("Ann Lee", "ann@acme.com"))
+
+    def test_a_contact_the_plan_already_named_is_no_change(self):
+        ann = self.org.add("Contact", Name="Ann Lee", Email="ann@acme.com")
+        self.assertIn(ann, self.approve()[0]["why"])
+        self.apply("--convert-leads")
+        self.assertEqual(self.code, 0, self.out)
+
     def test_a_match_that_got_weaker(self):
         self.approve()
         self.org.get("Account", self.acct)["Website"] = None

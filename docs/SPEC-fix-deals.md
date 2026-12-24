@@ -93,7 +93,8 @@ approved rows for one person on one deal (the same email or the same contact): o
 
 **6. What "changed since the plan" means.** `apply` refuses a row when the lead's name, email or company, the
 contact, the action, or the deal's name, stage, amount or account is different from the plan; when a new live
-deal or a new account with the same name or domain has appeared; when the match is weaker than it was; or when
+deal, a new account with the same name or domain, or a new contact with the lead's email has appeared, on any account
+or none; when the match is weaker than it was; or when
 the conversion would now fill a lead source the plan didn't mention. It names what changed. Changes our own
 earlier rows cause, such as a colleague's conversion filling the lead source first, don't count.
 
