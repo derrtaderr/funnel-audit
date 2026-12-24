@@ -539,26 +539,42 @@ def check_plan(path, org):
     return lines
 
 
-def apply_row(sf, row):
+def converted_status(sf, wanted):
+    """The lead status this org uses for converted leads: the first one, or the one asked for."""
+    names = [r["MasterLabel"] for r in sf.query("SELECT MasterLabel FROM LeadStatus WHERE IsConverted = true ORDER BY SortOrder")]
+    if not names:
+        raise Problem("Your org has no lead status marked as converted, so leads can't be converted.")
+    if wanted and wanted not in names:
+        raise Problem(f"'{wanted}' isn't a converted lead status in your org. Choose from: {', '.join(names)}")
+    return wanted or names[0]
+
+
+def apply_row(sf, row, status):
     """Do one approved row. Returns what happened, in a few words."""
     world = World(sf, [(row["lead_id"], row["deal_id"])])
     live = next(r for r in plan_lead(world, row["lead_id"], [row["deal_id"]]) if r["deal_id"] == row["deal_id"])
     if live.get("on") == row["deal_id"]:
         return "already done"
-    sf.attach(live["deal_id"], live["contact_id"])
+    if live["action"] == "convert":
+        if not status:
+            return "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
+        sf.convert(live["lead_id"], live["account_id"], live["deal_id"], status)
+    else:
+        sf.attach(live["deal_id"], live["contact_id"])
     after = World(sf, [(row["lead_id"], row["deal_id"])])
     if not after.already_on(after.leads[row["lead_id"]], [row["deal_id"]]):
         raise Problem("Salesforce accepted this, but the person is not on the deal when read back.")
-    return "attached and verified"
+    return f"{live['action']}ed and verified"
 
 
 def cmd_apply(args):
     sf = connect()
     approved = read_plan(args.plan, sf.whoami()["org"])
+    status = converted_status(sf, args.converted_status) if args.convert_leads and approved else None
     failed = 0
     for row in approved:
         try:
-            result = apply_row(sf, row)
+            result = apply_row(sf, row, status)
         except Problem as e:
             failed += 1
             result = f"not done. {e}"
@@ -583,6 +599,8 @@ def main(argv=None):
     c.set_defaults(run=cmd_plan)
     c = sub.add_parser("apply", help="write the rows you approved")
     c.add_argument("plan", metavar="PLAN.csv")
+    c.add_argument("--convert-leads", action="store_true", help="also run approved conversions, which can't be undone")
+    c.add_argument("--converted-status", metavar="NAME", help="lead status to convert to (default: your org's first one)")
     c.set_defaults(run=cmd_apply)
     args = p.parse_args(argv)
     try:

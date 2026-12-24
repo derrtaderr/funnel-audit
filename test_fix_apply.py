@@ -86,5 +86,40 @@ class AttachTests(ApplyCase):
         self.assertEqual((self.code, self.fake.writes), (1, []))
 
 
+class ConvertTests(ApplyCase):
+    def test_an_approved_conversion_waits_for_its_own_flag(self):
+        self.approve()
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes), (0, []))
+        self.assertIn("--convert-leads", self.out)
+
+    def test_with_the_flag_the_lead_joins_the_existing_deal(self):
+        self.approve()
+        self.apply("--convert-leads")
+        self.assertEqual(self.code, 0, self.out)
+        lead = self.org.get("Lead", self.lead)
+        self.assertEqual((lead["IsConverted"], lead["ConvertedOpportunityId"], lead["Status"]), (True, self.deal, "Qualified"))
+        self.assertEqual([r["ContactId"] for r in self.roles()], [lead["ConvertedContactId"]])
+        self.assertEqual(len(self.org.all("Opportunity")), 1)
+        self.assertIn("converted and verified", self.out)
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, self.fake.writes), (0, []))
+
+    def test_a_chosen_status_is_used_and_a_wrong_one_is_refused_before_writing(self):
+        self.org.add("LeadStatus", MasterLabel="Customer", SortOrder=3, IsConverted=True)
+        self.approve()
+        self.assertIn("Qualified, Customer", self.apply("--convert-leads", "--converted-status", "Open"))
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+        self.apply("--convert-leads", "--converted-status", "Customer")
+        self.assertEqual(self.org.get("Lead", self.lead)["Status"], "Customer")
+
+    def test_two_leads_for_one_person_make_one_contact(self):
+        twin = self.add_lead("Ann Lee", "ann@acme.com", "Acme")
+        self.approve((self.lead, self.deal), (twin, self.deal))
+        self.apply("--convert-leads")
+        self.assertEqual((len(self.org.all("Contact")), len(self.roles())), (1, 1))
+        self.assertIn("already done", self.out)
+
+
 if __name__ == "__main__":
     unittest.main()
