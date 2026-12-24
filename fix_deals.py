@@ -382,7 +382,8 @@ def cmd_export(args):
 # --- plan ----------------------------------------------------------------------------------------------------
 
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
-           "deal_amount", "account_id", "account_name", "contact_id", "contact_name", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
+           "deal_amount", "account_id", "account_name", "contact_id", "contact_name", "matched_by", "why", "on_deal", "side_effects",
+           "other_deals", "other_accounts",
            "same_email", "same_name", "fills_lead_source", "org_id"]
 STRENGTH = ("email", "email domain", "colleague's domain", "company name", "nothing")  # strongest first
 STRONG = STRENGTH[:2]  # good enough to propose
@@ -461,6 +462,15 @@ class World:
         roles = self.deals_of_email.get(lower(lead["Email"]), []) + self.deals_of_contact.get(lead["ConvertedContactId"], [])
         on = {r["OpportunityId"] for r in roles} | {lead["ConvertedOpportunityId"]}
         return next((d for d in deal_ids if d in on), None)
+
+    def people_on(self, deal_id):
+        """Everyone on a deal, by contact id, as name and email."""
+        out = {}
+        for r in self.roles_on.get(deal_id, ()):
+            name, email = cell(r, "Contact.Name"), cell(r, "Contact.Email")
+            out[r["ContactId"]] = clean(f"{name or 'no name'} ({email or 'no email'})" if name or email
+                                        else f"can't be read ({r['ContactId']})")
+        return out
 
     def namesakes(self, lead, deal, own):
         """Contacts who may be this person under another email: what to say, and the ids of them and their roles here.
@@ -582,6 +592,12 @@ def amount(value):
     return "" if value is None else f"{value:.2f}".removesuffix(".00")
 
 
+def listed_people(people):
+    """The people on a deal as one cell of the plan, the first ten by name."""
+    names = sorted(people.values(), key=lambda p: (p.startswith("can't be read ("), p.lower()))
+    return "; ".join(names[:10] + ([f"and {len(names) - 10} more"] if len(names) > 10 else [])) or "nobody you can see"
+
+
 def plan_lead(world, lead_id, listed):
     """The plan rows for one lead: one for each live deal it could go on, or a skipped row saying why not."""
     lead = world.leads.get(lead_id)
@@ -607,7 +623,8 @@ def base_row(world, lead_id, deal_id):
     return {"approve": "", "lead_id": lead_id, "lead_name": lead.get("Name"), "email": lead.get("Email"),
             "company": lead.get("Company"), "deal_id": deal_id, "deal_name": deal.get("Name"),
             "deal_stage": deal.get("StageName"), "deal_amount": amount(deal.get("Amount")),
-            "account_id": deal.get("AccountId"), "account_name": cell(deal, "Account.Name")}
+            "account_id": deal.get("AccountId"), "account_name": cell(deal, "Account.Name"),
+            "on_deal": listed_people(world.people_on(deal_id)) if deal else None}
 
 
 def skipped_row(world, lead_id, deal_id, why, on=None):

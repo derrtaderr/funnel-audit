@@ -189,6 +189,54 @@ class NeedsAPersonTests(PlanCase):
         self.assertEqual(self.asks("2 contacts")[0]["contact_id"], old)
 
 
+class PeopleOnTheDealTests(PlanCase):
+    """Every row shows who is on its deal, so a person can see someone that no rule about names would find."""
+
+    def on_deal(self):
+        return self.plan()[0]["on_deal"]
+
+    def test_everyone_with_name_and_email(self):
+        self.assertEqual(self.on_deal(), "nobody you can see")
+        self.attach(self.add_contact("Zed\nQ", "zed@acme.com"))
+        for name, email in (("Annie L.", "a@gmail.com"), ("bo diaz", None)):
+            self.attach(self.add_contact(name, email))
+        hidden = self.add_contact("Di", None)
+        self.attach(hidden)
+        self.org.hide(hidden, self.org.user_id)
+        self.assertEqual(self.on_deal(), f"Annie L. (a@gmail.com); bo diaz (no email); Zed Q (zed@acme.com); can't be read ({hidden})")
+
+    def test_someone_with_two_roles_is_listed_once(self):
+        bo = self.add_contact("Bo", None)
+        self.attach(bo)
+        self.attach(bo)
+        self.assertEqual(self.on_deal(), "Bo (no email)")
+
+    def test_a_long_list_is_cut(self):
+        for i in range(10):
+            self.attach(self.add_contact(f"P{i:02}", None))
+        self.assertNotIn("more", self.on_deal())
+        for i in range(10, 13):
+            self.attach(self.add_contact(f"P{i:02}", None))
+        self.assertTrue(self.on_deal().endswith("P09 (no email); and 3 more"), self.on_deal())
+
+    def test_a_name_never_runs_as_a_formula(self):
+        self.attach(self.add_contact("=HYPERLINK(1)", None))
+        self.assertEqual(self.on_deal(), "'=HYPERLINK(1) (no email)")
+
+    def test_skipped_rows_have_it_too(self):
+        self.attach(self.add_contact("Bo Diaz", "ann@acme.com"))
+        row, = self.plan()
+        self.assertEqual((row["status"], row["on_deal"]), ("skipped", "Bo Diaz (ann@acme.com)"))
+        del self.org.tables["Opportunity"][self.deal]
+        self.assertEqual(self.on_deal(), "")
+
+    def test_each_deal_has_its_own_list(self):
+        other = self.add_deal("Acme expansion", self.acct)
+        self.attach(self.add_contact("Bo", None), other)
+        self.assertEqual({r["deal_id"]: r["on_deal"] for r in self.plan()},
+                         {self.deal: "nobody you can see", other: "Bo (no email)"})
+
+
 class SharedEmailTests(PlanCase):
     """An address like info@ belongs to a contact, who need not be the person behind the lead."""
 

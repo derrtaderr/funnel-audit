@@ -95,6 +95,10 @@ visible to you), deal lost, deal with no account. Each skipped row says why. Ski
 An already converted lead is skipped even when its contact is on the right account and missing from the deal.
 The reason names the contact so a person can attach it by hand.
 
+Every row, skipped or not, lists the people on its deal by name and email in `on_deal`, up to ten and then a count.
+Names can differ in more ways than any rule covers (nicknames, a changed surname, another spelling), so the tool
+shows what it saw and a person decides.
+
 **5. Approval.** Only the word `yes` in the `approve` column counts. Conversions also need
 `--convert-leads`. Without it they are listed and not run. Two approved deals for one lead: neither is written. Two
 approved rows for one person on one deal (the same email or the same contact): only the first is done.
