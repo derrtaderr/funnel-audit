@@ -14,6 +14,8 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
+from xml.sax.saxutils import escape
 
 API = "68.0"
 TIMEOUT = 60  # seconds to wait for one answer
@@ -121,6 +123,10 @@ class Salesforce:
 
     @staticmethod
     def _refusal(status, body):
+        fault = tree(body)
+        if fault is not None and fault.findtext(".//faultcode"):
+            code = fault.findtext(".//faultcode").split(":")[-1]
+            return explain(code, (fault.findtext(".//faultstring") or "").replace(f"{code}: ", "", 1))
         if 300 <= status < 400:
             return SalesforceError("Salesforce sent this request to another address. Check SF_INSTANCE_URL.", stop=True)
         try:
@@ -128,6 +134,23 @@ class Salesforce:
             return explain(first["errorCode"], first.get("message") or "", first.get("fields") or ())
         except (ValueError, LookupError, TypeError):
             return SalesforceError(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=status >= 500)
+
+    def soap(self, action, inner=""):
+        """Call one SOAP action and return its <result>, with namespaces dropped."""
+        body = ('<?xml version="1.0" encoding="UTF-8"?><env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/" '
+                f'xmlns="urn:partner.soap.sforce.com"><env:Header><SessionHeader><sessionId>{escape(self._token)}</sessionId>'
+                f"</SessionHeader></env:Header><env:Body><{action}>{inner}</{action}></env:Body></env:Envelope>")
+        root = tree(self._send("POST", f"/services/Soap/u/{API}", body.encode(),
+                               {"Content-Type": "text/xml; charset=UTF-8", "SOAPAction": action}))
+        result = root.find(f".//{action}Response/result") if root is not None else None
+        if result is None:
+            raise not_an_answer()
+        return result
+
+    def whoami(self):
+        r = self.soap("getUserInfo")
+        return {"org": full_id(r.findtext("organizationId"), "Organization"), "org_name": r.findtext("organizationName") or "",
+                "user": full_id(r.findtext("userId"), "User")}
 
     def query(self, soql):
         """Every row of a query, across all its pages."""
@@ -153,7 +176,22 @@ def parsed(body):
     try:
         return json.loads(body)
     except ValueError:
-        raise SalesforceError("Salesforce sent something that isn't an answer. Check SF_INSTANCE_URL.", unsure=True) from None
+        raise not_an_answer() from None
+
+
+def not_an_answer():
+    return SalesforceError("Salesforce sent something that isn't an answer. Check SF_INSTANCE_URL.", unsure=True)
+
+
+def tree(body):
+    """Parsed XML without namespaces, or None if it isn't XML."""
+    try:
+        root = ET.fromstring(body)
+    except (ET.ParseError, ValueError):
+        return None
+    for el in root.iter():
+        el.tag = el.tag.split("}")[-1]
+    return root
 
 
 def connect():

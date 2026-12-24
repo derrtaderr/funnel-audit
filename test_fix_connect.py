@@ -161,5 +161,23 @@ class EscapeTests(FixCase):
         self.assertEqual(fd.connect().find("Account", ["Name"], "Name", []), [])
 
 
+class SoapTests(FixCase):
+    def test_says_which_org_and_user_the_token_belongs_to(self):
+        self.assertEqual(fd.connect().whoami(), {"org": self.org.id, "org_name": "Demo Org", "user": self.org.user_id})
+
+    def test_a_fault_is_the_same_plain_line(self):
+        with mock.patch.dict(os.environ, {"SF_ACCESS_TOKEN": "old"}):
+            with self.assertRaises(fd.SalesforceError) as c:
+                fd.connect().whoami()
+        self.assertIn("SF_ACCESS_TOKEN", str(c.exception))
+        self.assertTrue(c.exception.stop)
+
+    def test_an_answer_that_is_not_xml(self):
+        for body in ("<html>Log in", ""):
+            self.fake.answer_next("SOAP", 200, body)
+            with self.assertRaises(fd.SalesforceError):
+                fd.connect().whoami()
+
+
 if __name__ == "__main__":
     unittest.main()
