@@ -39,7 +39,7 @@ class SettingsTests(unittest.TestCase):
         for url in ("https://[foo", "https://\u0430cme.my.salesforce.com", "https://a..b.com", f"https://{'a' * 70}.com", "https://-a.com",
                     "https://a_b.com", "https://x.my.salesforce.com#", "https://x.my.salesforce.com?", "https://x.com:port",
                     "https://x.com:99999", "https://x.com:", "https://x y.com", "https://x.com\\@evil.com", "https://x.com\t.evil.com",
-                    "https://[::1"):
+                    "https://[::1", "https://\u212aa.com", "https://x.com:\u0661"):
             with self.subTest(url=url):
                 self.assertIn("SF_INSTANCE_URL", self.refused(url))
 

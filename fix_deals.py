@@ -289,7 +289,7 @@ def connect():
         raise Problem("SF_INSTANCE_URL has to start with https://, so your token is never sent in the clear.")
     port = re.search(r"(?<=:)\d+$", rest)
     label = r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"
-    if not re.fullmatch(rf"({label}\.)*{label}(:\d+)?|\[::1\](:\d+)?", rest, re.I) or port and int(port[0]) > 65535:
+    if not re.fullmatch(rf"({label}\.)*{label}(:\d+)?|\[::1\](:\d+)?", rest, re.I | re.A) or port and int(port[0]) > 65535:
         raise Problem("SF_INSTANCE_URL should be only the address, like https://yourcompany.my.salesforce.com")
     if host.endswith(".lightning.force.com"):
         raise Problem("SF_INSTANCE_URL is the browser address. Use the one that ends in my.salesforce.com")
