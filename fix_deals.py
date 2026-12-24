@@ -902,7 +902,7 @@ def apply_row(sf, log, user, row, status):
         except Problem:
             done = None
         if not done:
-            raise Unknown(f"{e} The write may or may not have happened, and may still finish. "
+            raise Unknown(f"{str(e).rstrip('.')}. The write may or may not have happened, and may still finish. "
                           "Wait a few minutes and run apply again. It looks before it writes.") from None
     try:
         log.write(entry, **done)

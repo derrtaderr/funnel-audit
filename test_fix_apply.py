@@ -725,6 +725,16 @@ class UnknownWriteTests(ApplyCase):
         for words in ("Ann Lee -> Acme renewal: UNKNOWN", "Wait a few minutes", "1 row was not tried", "1 unknown"):
             self.assertIn(words, self.out)
 
+    def refused_every_time(self):
+        self.approve((self.lead, self.deal), (self.bo_lead, self.deal))
+        self.fake.answer_next("POST", 500, [{"errorCode": "UNKNOWN_EXCEPTION", "message": "no luck", "fields": []}])
+        self.apply()
+        self.assertIn("UNKNOWN", self.out)
+
+    def test_the_message_is_made_of_whole_sentences(self):
+        self.refused_every_time()
+        self.assertIn("no luck. The write may", self.out)
+
     def test_the_message_names_the_undo_record_to_keep_using(self):
         # A plan moved or made again in another folder starts a new undo record, which knows nothing of the wait.
         self.approve()
