@@ -127,13 +127,6 @@ class ConvertTests(ApplyCase):
         self.apply("--convert-leads", "--converted-status", "Customer")
         self.assertEqual(self.org.get("Lead", self.lead)["Status"], "Customer")
 
-    def test_two_leads_for_one_person_make_one_contact(self):
-        twin = self.add_lead("Ann Lee", "ann@acme.com", "Acme")
-        self.approve((self.lead, self.deal), (twin, self.deal))
-        self.apply("--convert-leads")
-        self.assertEqual((len(self.org.all("Contact")), len(self.roles())), (1, 1))
-        self.assertIn("already done", self.out)
-
 
 class ChangedSinceThePlanTests(ApplyCase):
     def refused(self, *words):
@@ -587,6 +580,27 @@ class UnknownWriteTests(ApplyCase):
         self.fake.land()
         self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.org.all("Contact")), len(self.roles())), (0, 1, 1), self.out)
+
+
+class SamePersonTwiceTests(ApplyCase):
+    """Two approved rows for one person on one deal: only the first is done, whatever the first one's answer was."""
+
+    def refused_second(self, *flags):
+        self.approve((self.lead, self.deal), (self.twin, self.deal))
+        self.apply(*flags)
+        self.assertEqual((self.code, len(self.fake.writes), len(self.roles())), (1, 1, 1), self.out)
+        self.assertIn("same person as a row above", self.out)
+        self.assertIn("Clear the yes", self.out)
+
+    def test_two_leads_with_one_email(self):
+        self.twin = self.add_lead("Annie Lee", "ANN@acme.com ", "Acme")
+        self.refused_second("--convert-leads")
+        self.assertFalse(self.org.get("Lead", self.twin)["IsConverted"])
+
+    def test_two_leads_for_one_contact(self):
+        self.add_contact("Ann Lee", "ann@acme.com")
+        self.twin = self.add_lead("Ann Lee", "ann@acme.com", "Acme")
+        self.refused_second()
 
 
 class ErrorAfterTheWriteTests(ApplyCase):

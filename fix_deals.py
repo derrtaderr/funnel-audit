@@ -820,12 +820,16 @@ def apply_rows(sf, log, user, approved, status):
     deals = {}
     for row in approved:
         deals.setdefault(row["lead_id"], set()).add(row["deal_id"])
-    count = Counter()
+    count, seen = Counter(), set()
     for i, row in enumerate(approved):
         stop = False
         try:
             if len(deals[row["lead_id"]]) > 1:
                 raise Problem(f"This person has {len(deals[row['lead_id']])} deals approved. Keep the yes on one of them.")
+            person = {(row["deal_id"], who) for who in (lower(row["email"]), row["contact_id"], row["lead_id"]) if who}
+            if person & seen:
+                raise Problem("This is the same person as a row above, on the same deal. Clear the yes on one of them.")
+            seen |= person
             kind, words = apply_row(sf, log, user, row, status)
         except Unknown as e:
             kind, words, stop = "unknown", f"UNKNOWN. {e}", True
