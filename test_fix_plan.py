@@ -70,6 +70,23 @@ class MatchTests(PlanCase):
         self.assertEqual((row["status"], row["contact_id"]), ("proposed", ann))
 
 
+class OddWebsiteTests(PlanCase):
+    BAD = ("http://[acme.com", "acme.com\u2100", "https://acme.com]", "http://[::1", "//[")
+
+    def test_an_address_that_can_not_be_read_counts_as_no_website(self):
+        for url in self.BAD:
+            with self.subTest(url=url):
+                self.org.get("Account", self.acct)["Website"] = url
+                self.assertEqual(self.plan()[0]["matched_by"], "company name")
+
+    def test_and_on_an_account_nobody_asked_about(self):
+        other = self.org.add("Account", Name="Acme Holdings")
+        for url in self.BAD:
+            with self.subTest(url=url):
+                self.org.get("Account", other)["Website"] = url
+                self.assertEqual(self.plan()[0]["status"], "proposed")
+
+
 class NeedsAPersonTests(PlanCase):
     def asks(self, *words, rows=1):
         got = self.plan()

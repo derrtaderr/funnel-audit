@@ -447,9 +447,12 @@ def longest_word(name):
 
 
 def site(url):
-    """The domain of a website address, however it was typed."""
+    """The domain of a website address, however it was typed. Blank if it can't be read as one."""
     url = lower(url)
-    host = urllib.parse.urlsplit(url if "//" in url else "//" + url).hostname or ""
+    try:
+        host = urllib.parse.urlsplit(url if "//" in url else "//" + url).hostname or ""
+    except ValueError:
+        return ""
     return host[4:] if host.startswith("www.") else host
 
 
