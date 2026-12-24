@@ -331,7 +331,7 @@ def cmd_export(args):
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
            "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
            "fills_lead_source", "org_id"]
-STRENGTH = ("email", "email domain", "company name", "nothing")  # strongest first
+STRENGTH = ("email", "email domain", "colleague's domain", "company name", "nothing")  # strongest first
 STRONG = STRENGTH[:2]  # good enough to propose
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
 
@@ -416,7 +416,8 @@ class World:
         if dom and site(cell(deal, "Account.Website")) == dom:
             return "email domain", "The lead's work email matches the account's website.", []
         if any(c["AccountId"] == account for c in self.contacts_from.get(dom, ())):
-            return "email domain", "The lead's work email domain is also a contact's on this account.", []
+            return "colleague's domain", ("The lead's email domain is also that of a contact on this account, but not the account's "
+                                          "website. Check that it's a company's domain, not an email provider's."), []
         name = fa.company_key(lead["Company"])
         if name and name == fa.company_key(cell(deal, "Account.Name")):
             return "company name", "Only the company name matches.", []

@@ -138,8 +138,8 @@ python3 fix_deals.py plan --from fixes/hand_raisers_off_deal.csv fixes/stranded_
 
 | Status | Meaning |
 |---|---|
-| proposed | The lead's email is already a contact's on the account, or the work email domain belongs to the account |
-| needs a person | Only the company name matches, there is more than one live deal, another account looks the same, or the person is a contact somewhere else. You can still approve it |
+| proposed | The lead's email is already a contact's on the account, or the email domain is the account's website |
+| needs a person | Only the company name matches, the email domain matches a contact but not the account's website, there is more than one live deal, another account looks the same, or the person is a contact somewhere else. You can still approve it |
 | skipped | Already on a deal, already converted, or the lead or deal is gone or lost. Can't be approved |
 
 The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. The `side_effects` column says so on each row.

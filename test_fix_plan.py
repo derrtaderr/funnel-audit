@@ -49,13 +49,6 @@ class MatchTests(PlanCase):
         self.assertIn("website", row["why"])
         self.assertIn("1 proposed", self.out)
 
-    def test_a_colleagues_email_on_the_account_is_enough_for_a_domain_match(self):
-        self.org.get("Account", self.acct)["Website"] = None
-        self.add_contact("Bo", "bo@ACME.com")
-        row, = self.plan()
-        self.assertEqual((row["status"], row["matched_by"]), ("proposed", "email domain"))
-        self.assertIn("contact", row["why"])
-
     def test_a_contact_with_the_leads_email_is_attached_so_no_second_contact_is_made(self):
         ann = self.add_contact("Ann Lee", "Ann@Acme.com")
         row, = self.plan()
@@ -100,6 +93,16 @@ class NeedsAPersonTests(PlanCase):
         self.org.get("Lead", self.lead)["Email"] = "ann@elsewhere.com"
         row, = self.asks("company name")
         self.assertEqual(row["matched_by"], "company name")
+
+    def test_a_colleagues_email_domain_alone(self):
+        # Two strangers at one email provider we don't know about look just like two colleagues.
+        self.org.get("Account", self.acct)["Website"] = None
+        self.add_contact("Bo", "bo@ACME.com")
+        for lead_company in ("Acme", "Zeta"):
+            with self.subTest(lead_company=lead_company):
+                self.org.get("Lead", self.lead)["Company"] = lead_company
+                row, = self.asks("contact on this account", "Check that it's a company's domain")
+                self.assertEqual(row["matched_by"], "colleague's domain")
 
     def test_a_personal_address_never_counts_as_a_domain(self):
         self.org.get("Lead", self.lead)["Email"] = "ann@gmail.com"

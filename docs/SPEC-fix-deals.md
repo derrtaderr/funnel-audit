@@ -57,11 +57,13 @@ and reads everything else live. `apply` reads it all live again, one row at a ti
 | Match | Result |
 |---|---|
 | The lead's email is the email of a contact on the deal's account | proposed |
-| The lead's work email domain is the account's website domain, or the domain of a contact on that account | proposed |
+| The lead's work email domain is the account's website domain | proposed |
+| The lead's email domain is that of a contact on that account, and not its website | needs a person |
 | Company name only, or nothing | needs a person |
 
 Personal email domains (gmail.com and others) never count as a domain match. The list is the one
-`funnel_audit.py` already uses.
+`funnel_audit.py` already uses. No list has every email provider, and two strangers at one it misses look like
+colleagues, so a colleague's domain without the website is never enough.
 
 These also go to a person, however strong the match is:
 
