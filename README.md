@@ -110,6 +110,15 @@ The files it makes are in `demo-out/`. To try each command by hand, run `python3
 
 Try a sandbox first.
 
+**What has been tried so far.** On 2026-12-24 the script was run on a Salesforce developer account with made-up records: 14 accounts, 15 deals and 11 leads. The run covered:
+
+- `export`, `plan`, and `apply`, both attaching and converting, including into a deal that was already won
+- refusing two deals approved for one person, and refusing a row after the deal's amount changed
+- a second run that wrote nothing
+- undoing an attached contact
+
+Six people were put on deals. The script changed no account and no deal's owner, stage or amount, and blank lead sources were filled as the plan said. Fixes made after that run, and what happens when Salesforce doesn't answer, have only been tested against the stand-in. **It has not been run on a real company's Salesforce.**
+
 **Set the address and a token.** With the [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli), `sf org display --target-org YOU` shows the instance URL and `sf org auth show-access-token --target-org YOU` shows the token. The token expires after a while; get a new one when the script says so.
 
 ```bash
@@ -144,7 +153,7 @@ A spreadsheet can turn a deal name like "Mar 2026" into a date as soon as it ope
 | needs a person | Only the company name matches, the email domain matches a contact but not the account's website, there is more than one live deal, another account looks the same, or the person is a contact somewhere else. You can still approve it |
 | skipped | Already on a deal, already converted, or the lead or deal is gone or lost. Can't be approved |
 
-The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. The `side_effects` column says so on each row.
+The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. That also happens on deals that are already won, so reports by lead source for past months can change. The `side_effects` column says so on each row.
 
 If a lead and a contact have the same email, the contact is attached and the lead is left as it is, so you don't get the same person twice.
 
@@ -205,7 +214,6 @@ The fix step is for Salesforce only. In HubSpot, [a workflow can create the deal
 - The report reads exports, so it's a snapshot. It doesn't write to your CRM.
 - Run one `apply` at a time. Two runs with the same undo file can't overlap, except on Windows. Two runs with different undo files can, and could add one person twice. If that happens, the row says so and the exit code is 1.
 - `fix_deals.py` sees only what your Salesforce user can see. If a contact is hidden from you, it can't warn you about a duplicate.
-- `fix_deals.py` has been tested against the bundled stand-in for Salesforce.
 
 ## Tests
 

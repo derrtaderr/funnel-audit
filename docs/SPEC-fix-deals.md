@@ -42,7 +42,8 @@ existing deal, or keeps an undo record.
 - SOAP `convertLead`, called with an ordinary access token, converts a lead into an existing account and deal
   when `accountId` and `opportunityId` are given. No extra deal is created.
 - It creates the contact and a contact role on the deal, with no role name and not primary.
-- If the deal's lead source is blank, it is filled from the lead.
+- If the deal's lead source is blank, it is filled from the lead. This includes deals already won, so it can change past
+  reports by lead source.
 - A converted lead cannot be un-converted.
 - The status given must be a lead status marked as converted in that org.
 
