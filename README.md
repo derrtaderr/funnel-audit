@@ -155,7 +155,7 @@ A spreadsheet can turn a deal name like "Mar 2026" into a date as soon as it ope
 
 The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. That also happens on deals that are already won, so reports by lead source for past months can change. The `side_effects` column says so on each row.
 
-If a lead and a contact have the same email, the contact is attached and the lead is left as it is, so you don't get the same person twice.
+If a lead and a contact have the same email, the contact is attached and the lead is left as it is, so you don't get the same person twice. If one person has two leads for the same deal, the `why` column says so on both rows, and you approve one of them.
 
 **Apply it.**
 

@@ -128,6 +128,23 @@ class NeedsAPersonTests(PlanCase):
         rows = self.asks("2 live deals", rows=2)
         self.assertEqual({r["deal_id"]: r["other_deals"] for r in rows}, {self.deal: other, other: self.deal})
 
+    def test_one_person_with_two_leads_for_one_deal_is_told_on_both(self):
+        twin = self.add_lead("Annie Lee", "ANN@acme.com ", "Acme")
+        other = self.add_lead("Bo", "bo@acme.com", "Acme")
+        for has_contact in (False, True):
+            with self.subTest(has_contact=has_contact):
+                if has_contact:
+                    self.add_contact("Ann Lee", "ann@acme.com")
+                rows = {r["lead_id"]: r["why"] for r in self.plan(*[(x, self.deal) for x in (self.lead, twin, other)])}
+                self.assertIn(f"This person has another lead for this deal ({twin}). Approve one of them.", rows[self.lead])
+                self.assertIn(f"This person has another lead for this deal ({self.lead}). Approve one of them.", rows[twin])
+                self.assertNotIn("another lead", rows[other])
+
+    def test_leads_without_an_email_are_not_taken_for_one_person(self):
+        self.org.get("Lead", self.lead)["Email"] = None
+        for r in self.plan((self.lead, self.deal), (self.add_lead("Bo", None, "Acme"), self.deal)):
+            self.assertNotIn("another lead", r["why"])
+
     def test_an_older_deal_counts_only_while_it_is_open(self):
         old = {"CreatedDate": "2025-01-01T09:00:00.000+0000"}
         self.add_deal("Won last year", self.acct, StageName="Closed Won", IsClosed=True, IsWon=True, **old)

@@ -623,6 +623,15 @@ def cmd_plan(args):
     for lead_id, deal_id in pairs:
         listed.setdefault(lead_id, []).append(deal_id)
     rows = [row for lead_id, deals in listed.items() for row in plan_lead(world, lead_id, deals)]
+    leads_of = {}  # apply writes only one of the rows for one person on one deal, so say so on each of them
+    for r in rows:
+        if r["status"] != SKIPPED and r["email"]:
+            leads_of.setdefault((r["deal_id"], lower(r["email"])), []).append(r)
+    for same in leads_of.values():
+        for r in same:
+            twins = [o["lead_id"] for o in same if o is not r]
+            if twins:
+                r["why"] += f" This person has another lead for this deal ({', '.join(twins)}). Approve one of them."
     write_csv(args.out, COLUMNS, ([me["org"] if c == "org_id" else r.get(c) for c in COLUMNS] for r in rows))
     count = Counter(r["status"] for r in rows)
     print(f"Plan for {clean(me['org_name'])}: " + ", ".join(f"{count[s]} {s}" for s in (PROPOSED, ASK, SKIPPED)) + ".")
