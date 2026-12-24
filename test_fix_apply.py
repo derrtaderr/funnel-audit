@@ -8,6 +8,10 @@ from test_fix_plan import PlanCase
 
 
 class ApplyCase(PlanCase):
+    def setUp(self):
+        super().setUp()
+        self.attach(self.org.new_id("Contact"), self.org.new_id("Opportunity"))  # someone on some other deal
+
     def approve(self, *pairs, only=None, word="yes"):
         """Plan the pairs and approve every row, or only the rows for these deals."""
         if os.path.exists(self.path("plan.csv")):
@@ -588,6 +592,36 @@ class UnknownWriteTests(ApplyCase):
         self.apply()
         self.assertEqual((self.code, len(self.roles())), (0, 1), self.out)
         self.assertEqual([e["state"] for e in self.log() if "state" in e], ["writing", "not written", "writing", "done"])
+
+    def lost_and_never_landed(self):
+        self.approve((self.lead, self.deal), (self.bo_lead, self.deal))
+        self.fake.answer_next("POST", 503, "busy")
+        self.apply()
+        self.much_later()
+
+    def test_another_users_unfinished_write_is_left_alone(self):
+        self.lost_and_never_landed()
+        first, self.org.user_id = self.org.user_id, self.org.new_id("User")
+        before = self.log()
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before))
+        for words in ("another Salesforce user", first, "--undo-file"):
+            self.assertIn(words, self.out)
+        self.org.user_id = first
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
+    def test_someone_who_can_not_see_contact_roles_can_not_settle_it(self):
+        self.lost_and_never_landed()
+        self.attach(self.ann)
+        self.org.hidden.add("OpportunityContactRole")
+        before = self.log()
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before))
+        self.assertIn("can't see any contact roles", self.out)
+        self.org.hidden.clear()
+        self.apply()
+        self.assertEqual(len([r for r in self.roles() if r["ContactId"] == self.ann]), 1)
 
     def test_a_late_conversion_never_makes_a_second_contact(self):
         self.org.tables["Contact"].clear()

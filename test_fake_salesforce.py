@@ -80,6 +80,7 @@ class QueryTests(FakeCase):
         self.sf.page_size = 2
         for i in range(3):
             self.org.add("Account", Name=f"N{i}")
+        self.assertEqual(len(self.soql("SELECT Name FROM Account ORDER BY Name LIMIT 1")[1]["records"]), 1)
         _, first = self.soql("SELECT Name FROM Account ORDER BY Name")
         self.assertEqual((len(first["records"]), first["done"], first["totalSize"]), (2, False, 5))
         _, body = self.call("GET", first["nextRecordsUrl"])

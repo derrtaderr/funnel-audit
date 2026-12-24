@@ -52,6 +52,7 @@ success_window: the first apply ends with at least one verified row, and the nex
 | Facts changed since the plan | The row says what changed. Run `plan` again |
 | Wrong org, wrong file, damaged id | Refused before anything is written |
 | No clear answer to a write | Salesforce is checked. If the change isn't there, wait a few minutes and run `apply` again |
+| Someone else's run was left unfinished | Nothing is written. Run it again as that user, or check the deal and use a new undo file |
 | Stopped halfway | Run the same command again. The undo record is completed first |
 | The wrong person was attached | `undo`. A person whose write was never confirmed is listed with a link and left for you |
 | The wrong lead was converted | Can't be undone. The plan, the flag and the README all say so first |

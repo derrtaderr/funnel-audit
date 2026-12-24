@@ -118,6 +118,18 @@ class UndoTests(UndoCase):
         self.assertIn("already done", self.apply())
         self.left_for_a_person()
 
+    def test_another_users_unfinished_write_is_left_and_the_rest_is_undone(self):
+        self.applied()
+        bo = self.add_contact("Bo", "bo@acme.com")
+        self.approve((self.add_lead("Bo", "bo@acme.com", "Acme"), self.deal))
+        self.fake.hold_next("POST")
+        self.apply()
+        self.fake.land()
+        self.org.user_id = self.org.new_id("User")
+        self.undo()
+        self.assertEqual((self.code, {r["ContactId"] for r in self.roles()} & {self.ann, bo}), (1, {bo}), self.out)
+        self.assertIn("another Salesforce user", self.out)
+
     def test_a_dropped_answer_leaves_the_role_for_a_person_too(self):
         self.approve()
         self.fake.drop_next("POST")

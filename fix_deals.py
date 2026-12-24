@@ -634,7 +634,7 @@ class UndoLog:
         self.write(eid, state="writing", org=self.org, **fields)
         return eid
 
-    def settle(self, sf):
+    def settle(self, sf, user):
         """Finish the records an earlier run left open, by looking at what Salesforce has now.
 
         Returns how many are still unknown. Each of those is printed with what to do about it.
@@ -642,13 +642,23 @@ class UndoLog:
         open_ones = [i for i, e in self.entries.items() if e["state"] == "writing"]
         unknown = 0
         for eid in open_ones:
-            e = self.entries[eid]
-            found = landed(sf, e)
+            e, found, why = self.entries[eid], None, None
             over = dt.datetime.fromisoformat(e["at"]) + dt.timedelta(seconds=WAIT)
-            if not found and dt.datetime.now(dt.timezone.utc) < over:
+            by_hand = (f"Or look at {sf.url}/{e['deal']} yourself. If you know how it ended, run apply with --undo-file and a "
+                       "new name.")
+            if e["user"] != user:
+                why = f"An unfinished run by another Salesforce user ({e['user']}) left this. Run it again as that user. {by_hand}"
+            else:
+                found = landed(sf, e)
+                if not found and dt.datetime.now(dt.timezone.utc) < over:
+                    why = ("An earlier run got no clear answer, and the write may still finish. "
+                           f"Wait a few minutes, until {over.astimezone():%H:%M}, and run this again.")
+                elif not found and e["action"] == "attach" and not any(sf.query("SELECT Id FROM OpportunityContactRole LIMIT 1")):
+                    why = ("An earlier run got no clear answer, and you can't see any contact roles, so there is no telling. "
+                           f"Run it again as a user who can. {by_hand}")
+            if why:
                 unknown += 1
-                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. An earlier run got no clear answer, and the write may "
-                      f"still finish. Wait a few minutes, until {over.astimezone():%H:%M}, and run this again.")
+                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why}")
             else:
                 self.write(eid, **(found or {"state": "not written"}))
         if len(open_ones) > unknown:
@@ -820,7 +830,7 @@ def cmd_apply(args):
     status = converted_status(sf, args.converted_status) if args.convert_leads else None
     log = UndoLog(args.undo_file or os.path.join(os.path.dirname(args.plan), "undo.jsonl"), me["org"])
     try:
-        if log.settle(sf):
+        if log.settle(sf, me["user"]):
             print("Nothing was written.")
             return 1
         return apply_rows(sf, log, me["user"], approved, status)
@@ -895,9 +905,10 @@ def cmd_undo(args):
     if not os.path.exists(args.file):
         raise Problem(f"There is no file {args.file}")
     sf = connect()
-    log = UndoLog(args.file, sf.whoami()["org"])
+    me = sf.whoami()
+    log = UndoLog(args.file, me["org"])
     try:
-        unknown = log.settle(sf)
+        unknown = log.settle(sf, me["user"])
         made = [(i, e) for i, e in log.entries.items() if e["state"] == "done"]
         count = Counter()
         for eid, e in made:

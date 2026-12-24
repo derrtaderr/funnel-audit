@@ -156,6 +156,10 @@ class Query:
             self.next()
             self.word("BY")
             self.order = self.check(self.next()[1])
+        self.limit = None
+        if self.peek().upper() == "LIMIT":
+            self.next()
+            self.limit = int(self.next()[1])
         if self.i != len(self.t):
             raise ApiError(400, "MALFORMED_QUERY", f"unexpected token: {self.peek()}")
 
@@ -241,7 +245,7 @@ class Query:
     def run(self):
         rows = sorted((r for r in self.org.all(self.kind) if self.kind not in self.org.hidden and self.where(r)),
                       key=lambda r: (str(self.value(r, self.order) or ""), r["Id"]))
-        return [self.shape(r) for r in rows]
+        return [self.shape(r) for r in rows[:self.limit]]
 
     def shape(self, row):
         out = {"attributes": {"type": self.kind, "url": f"{API}/sobjects/{self.kind}/{row['Id']}"}}
