@@ -329,29 +329,37 @@ class World:
         fields = ["Name", "AccountId", "Account.Name", "Account.Website", "StageName", "Amount", "IsClosed", "IsWon",
                   "LeadSource", "OwnerId", "CreatedDate"]
         self.deals = by_id(sf.find("Opportunity", fields, "Id", deal_ids))
-        accounts = {d["AccountId"] for d in self.deals.values()} - {None}
-        self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", accounts)))
-        self.roles = sf.find("OpportunityContactRole", ["OpportunityId", "ContactId", "Contact.Email"], "OpportunityId",
-                             set(self.deals))
+        account_ids = {d["AccountId"] for d in self.deals.values()} - {None}
+        self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", account_ids)))
+        roles = sf.find("OpportunityContactRole", ["OpportunityId", "ContactId", "Contact.Email"], "OpportunityId",
+                        set(self.deals))
         emails = {lower(r["Email"]) for r in self.leads.values()} - {""}
         domains = {fa.domain(e) for e in emails} - {None}
         fields = ["Name", "Email", "AccountId", "CreatedDate"]
-        self.contacts = by_id(sf.find("Contact", fields, "Email", emails)
-                              + sf.find("Contact", fields, "Email", {"@" + d for d in domains}, like=True))
+        contacts = by_id(sf.find("Contact", fields, "Email", emails)
+                         + sf.find("Contact", fields, "Email", {"@" + d for d in domains}, like=True)).values()
         # Accounts that could be mistaken for the right one: same name, or same website.
         names = {r["Company"] for r in self.leads.values()} | {cell(d, "Account.Name") for d in self.deals.values()}
         sites = {site(cell(d, "Account.Website")) for d in self.deals.values()} | domains
-        self.accounts = by_id(sf.find("Account", ["Name", "Website"], "Name", set(map(longest_word, names)) - {""}, like=True)
-                              + sf.find("Account", ["Name", "Website"], "Website", sites - {""} - fa.FREE_MAIL, like=True))
+        accounts = by_id(sf.find("Account", ["Name", "Website"], "Name", set(map(longest_word, names)) - {""}, like=True)
+                         + sf.find("Account", ["Name", "Website"], "Website", sites - {""} - fa.FREE_MAIL, like=True)).values()
+
+        self.deals_at = grouped(self.deals.values(), lambda d: d["AccountId"])
+        self.deals_of_email = grouped(roles, lambda r: lower(cell(r, "Contact.Email")))
+        self.deals_of_contact = grouped(roles, lambda r: r["ContactId"])
+        self.contacts_with = grouped(contacts, lambda c: lower(c["Email"]))
+        self.contacts_from = grouped(contacts, lambda c: fa.domain(c["Email"]))
+        self.accounts_named = grouped(accounts, lambda a: fa.company_key(a["Name"]))
+        self.accounts_at = grouped(accounts, lambda a: site(a["Website"]))
 
     def lookalikes(self, lead, deal):
         """Other accounts with the same company name or email domain as this lead or this deal's account."""
-        names = {fa.company_key(lead["Company"]), fa.company_key(cell(deal, "Account.Name"))} - {""}
         dom = fa.domain(lead["Email"])
-        sites = {dom, site(cell(deal, "Account.Website"))} - {None, ""} - fa.FREE_MAIL
-        found = {a["Id"] for a in self.accounts.values() if fa.company_key(a["Name"]) in names or site(a["Website"]) in sites}
-        found |= {c["AccountId"] for c in self.contacts.values() if dom and fa.domain(c["Email"]) == dom
-                  or lead["Email"] and lower(c["Email"]) == lower(lead["Email"])}
+        names = {fa.company_key(lead["Company"]), fa.company_key(cell(deal, "Account.Name"))}
+        sites = {dom, site(cell(deal, "Account.Website"))} - fa.FREE_MAIL
+        found = {a["Id"] for n in names for a in self.accounts_named.get(n, ())}
+        found |= {a["Id"] for s in sites for a in self.accounts_at.get(s, ())}
+        found |= {c["AccountId"] for c in self.contacts_from.get(dom, []) + self.contacts_with.get(lower(lead["Email"]), [])}
         return sorted(found - {deal["AccountId"], None})
 
     def candidates(self, lead, listed):
@@ -360,7 +368,7 @@ class World:
         A deal won before the lead came in can't have come from the lead, so it doesn't count.
         """
         accounts = {self.deals[d]["AccountId"] for d in listed if not self.dead(d)}
-        found = [d["Id"] for d in self.deals.values() if d["AccountId"] in accounts and d["Id"] not in listed
+        found = [d["Id"] for a in accounts for d in self.deals_at[a] if d["Id"] not in listed
                  and (not d["IsClosed"] or d["IsWon"] and d["CreatedDate"][:10] >= lead["CreatedDate"][:10])]
         return list(listed) + sorted(found)
 
@@ -377,27 +385,35 @@ class World:
 
     def already_on(self, lead, deal_ids):
         """The first of these deals this lead is on, by its email, its contact or its conversion."""
-        email = lower(lead["Email"])
-        on = {r["OpportunityId"] for r in self.roles if email and lower(cell(r, "Contact.Email")) == email
-              or lead["ConvertedContactId"] and r["ContactId"] == lead["ConvertedContactId"]}
-        on.add(lead["ConvertedOpportunityId"])
+        roles = self.deals_of_email.get(lower(lead["Email"]), []) + self.deals_of_contact.get(lead["ConvertedContactId"], [])
+        on = {r["OpportunityId"] for r in roles} | {lead["ConvertedOpportunityId"]}
         return next((d for d in deal_ids if d in on), None)
 
     def match(self, lead, deal):
         """How this lead ties to the deal's account: (matched by, why, contacts there with its email)."""
-        email, dom = lower(lead["Email"]), fa.domain(lead["Email"])
-        here = [c for c in self.contacts.values() if c["AccountId"] == deal["AccountId"]]
-        same = sorted((c for c in here if email and lower(c["Email"]) == email), key=lambda c: c["CreatedDate"])
+        dom, account = fa.domain(lead["Email"]), deal["AccountId"]
+        same = [c for c in self.contacts_with.get(lower(lead["Email"]), ()) if c["AccountId"] == account]
         if same:
-            return "email", "The lead's email is the email of a contact on this account.", same
+            return ("email", "The lead's email is the email of a contact on this account.",
+                    sorted(same, key=lambda c: c["CreatedDate"]))
         if dom and site(cell(deal, "Account.Website")) == dom:
             return "email domain", "The lead's work email matches the account's website.", []
-        if dom and any(fa.domain(c["Email"]) == dom for c in here):
+        if any(c["AccountId"] == account for c in self.contacts_from.get(dom, ())):
             return "email domain", "The lead's work email domain is also a contact's on this account.", []
         name = fa.company_key(lead["Company"])
         if name and name == fa.company_key(cell(deal, "Account.Name")):
             return "company name", "Only the company name matches.", []
         return "nothing", "Nothing in Salesforce ties this person to this account.", []
+
+
+def grouped(rows, key):
+    """Rows by a key, leaving out rows where the key is blank."""
+    out = {}
+    for r in rows:
+        k = key(r)
+        if k:
+            out.setdefault(k, []).append(r)
+    return out
 
 
 def by_id(rows):
@@ -470,8 +486,7 @@ def plan_row(world, lead_id, deal_id, others):
                    "Check this is the right one.")
     if len(same) > 1:
         ask.append(f"{len(same)} contacts on this account have this email. This row uses the oldest.")
-    elsewhere = [c["Id"] for c in world.contacts.values() if lead["Email"] and lower(c["Email"]) == lower(lead["Email"])
-                 and c["AccountId"] != deal["AccountId"]]
+    elsewhere = [c["Id"] for c in world.contacts_with.get(lower(lead["Email"]), ()) if c["AccountId"] != deal["AccountId"]]
     if elsewhere and not contact:
         ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). "
                    "Converting would make a second contact.")
