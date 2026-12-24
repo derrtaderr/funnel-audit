@@ -179,5 +179,39 @@ class SoapTests(FixCase):
                 fd.connect().whoami()
 
 
+class WriteTests(FixCase):
+    def setUp(self):
+        super().setUp()
+        self.acct = self.org.add("Account", Name="Acme")
+        self.deal = self.org.add("Opportunity", Name="Acme deal", AccountId=self.acct)
+        self.lead = self.org.add("Lead", Name="Ann", Email="ann@acme.com", Company="Acme", LeadSource="Demo Request")
+        self.sf = fd.connect()
+
+    def test_attach_gives_back_the_new_role(self):
+        ann = self.org.add("Contact", Name="Ann", AccountId=self.acct)
+        role = self.org.get("OpportunityContactRole", self.sf.attach(self.deal, ann))
+        self.assertEqual((role["OpportunityId"], role["ContactId"]), (self.deal, ann))
+
+    def test_convert_uses_the_deal_that_exists_and_tells_nobody(self):
+        contact = self.sf.convert(self.lead, self.acct, self.deal, "Qualified")
+        self.assertEqual(self.org.get("Lead", self.lead)["ConvertedContactId"], contact)
+        self.assertEqual(len(self.org.all("Opportunity")), 1)
+        sent = self.fake.writes[0][2]
+        self.assertIn("<sendNotificationEmail>false</sendNotificationEmail>", sent)
+        self.assertNotIn("ownerId", sent)
+
+    def test_a_status_name_can_not_break_the_xml(self):
+        name = "R&D <won> \"yes\""
+        self.org.add("LeadStatus", MasterLabel=name, IsConverted=True)
+        self.sf.convert(self.lead, self.acct, self.deal, name)
+        self.assertEqual(self.org.get("Lead", self.lead)["Status"], name)
+
+    def test_a_refused_conversion_is_a_plain_line(self):
+        with self.assertRaises(fd.Problem) as c:
+            self.sf.convert(self.lead, self.acct, self.deal, "Open")
+        self.assertIn("INVALID_STATUS", str(c.exception))
+        self.assertFalse(c.exception.unsure)
+
+
 if __name__ == "__main__":
     unittest.main()

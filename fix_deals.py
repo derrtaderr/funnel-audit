@@ -156,6 +156,26 @@ class Salesforce:
         return {"org": full_id(r.findtext("organizationId"), "Organization"), "org_name": r.findtext("organizationName") or "",
                 "user": full_id(r.findtext("userId"), "User")}
 
+    def attach(self, deal, contact):
+        """Put a contact on a deal. Returns the new contact role's id."""
+        body = json.dumps({"OpportunityId": deal, "ContactId": contact}).encode()
+        return parsed(self._send("POST", f"/services/data/v{API}/sobjects/OpportunityContactRole", body,
+                                 {"Content-Type": "application/json"}))["id"]
+
+    def convert(self, lead, account, deal, status):
+        """Convert a lead into an account and deal that already exist. Returns the new contact's id.
+
+        With opportunityId given, no deal is created. No owner is sent, so none is changed.
+        """
+        fields = {"accountId": account, "convertedStatus": status, "doNotCreateOpportunity": "false", "leadId": lead,
+                  "opportunityId": deal, "overwriteLeadSource": "false", "sendNotificationEmail": "false"}
+        inner = "".join(f"<{k}>{escape(v)}</{k}>" for k, v in fields.items())
+        r = self.soap("convertLead", f"<leadConverts>{inner}</leadConverts>")
+        if r.findtext("success") != "true":
+            raise explain(r.findtext("errors/statusCode") or "UNKNOWN", r.findtext("errors/message") or "",
+                          [f.text or "" for f in r.findall("errors/fields")])
+        return r.findtext("contactId")
+
     def query(self, soql):
         """Every row of a query, across all its pages."""
         path = f"/services/data/v{API}/query?" + urllib.parse.urlencode({"q": soql})
