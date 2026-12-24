@@ -15,7 +15,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
+from collections import Counter
 from xml.sax.saxutils import escape
+
+import funnel_audit as fa
 
 API = "68.0"
 TIMEOUT = 60  # seconds to wait for one answer
@@ -268,6 +271,91 @@ def cmd_export(args):
     return 0
 
 
+# --- plan ----------------------------------------------------------------------------------------------------
+
+COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
+           "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "org_id"]
+PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
+
+
+class World:
+    """Everything Salesforce holds now about some leads and the deals they may belong on."""
+
+    def __init__(self, sf, pairs):
+        lead_ids, deal_ids = {a for a, _ in pairs}, {b for _, b in pairs}
+        self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource"], "Id", lead_ids))
+        self.deals = by_id(sf.find("Opportunity", ["Name", "AccountId", "Account.Name", "Account.Website", "StageName",
+                                                   "Amount"], "Id", deal_ids))
+        emails = {lower(r["Email"]) for r in self.leads.values()} - {""}
+        domains = {fa.domain(e) for e in emails} - {None}
+        fields = ["Name", "Email", "AccountId"]
+        self.contacts = by_id(sf.find("Contact", fields, "Email", emails)
+                              + sf.find("Contact", fields, "Email", {"@" + d for d in domains}, like=True))
+
+    def match(self, lead, deal):
+        """How this lead ties to the deal's account: (matched by, why, the contact with the same email)."""
+        email, dom = lower(lead["Email"]), fa.domain(lead["Email"])
+        here = [c for c in self.contacts.values() if c["AccountId"] == deal["AccountId"]]
+        same = [c for c in here if email and lower(c["Email"]) == email]
+        if same:
+            return "email", "The lead's email is the email of a contact on this account.", same[0]
+        if dom and site(cell(deal, "Account.Website")) == dom:
+            return "email domain", "The lead's work email matches the account's website.", None
+        return "email domain", "The lead's work email domain is also a contact's on this account.", None
+
+
+def by_id(rows):
+    return {r["Id"]: r for r in rows}
+
+
+def lower(text):
+    return (text or "").strip().lower()
+
+
+def site(url):
+    """The domain of a website address, however it was typed."""
+    url = lower(url)
+    host = urllib.parse.urlsplit(url if "//" in url else "//" + url).hostname or ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def amount(value):
+    return "" if value is None else f"{value:.2f}".removesuffix(".00")
+
+
+def plan_row(world, lead_id, deal_id):
+    lead, deal = world.leads[lead_id], world.deals[deal_id]
+    how, why, contact = world.match(lead, deal)
+    if contact:
+        effects = "Can be undone. The lead itself stays open."
+    else:
+        effects = "Can't be undone."
+    return {"approve": "", "status": PROPOSED, "action": "attach" if contact else "convert",
+            "lead_id": lead_id, "lead_name": lead["Name"], "email": lead["Email"], "company": lead["Company"],
+            "deal_id": deal_id, "deal_name": deal["Name"], "deal_stage": deal["StageName"], "deal_amount": amount(deal["Amount"]),
+            "account_id": deal["AccountId"], "account_name": cell(deal, "Account.Name"), "contact_id": contact and contact["Id"],
+            "matched_by": how, "why": why, "side_effects": effects}
+
+
+def read_list(path):
+    """The (lead id, deal id) pairs in one of the report's lists."""
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        return [(full_id(r["lead_id"], "Lead"), full_id(r["deal_id"], "Opportunity")) for r in csv.DictReader(f)]
+
+
+def cmd_plan(args):
+    pairs = [pair for path in args.lists for pair in read_list(path)]
+    sf = connect()
+    me = sf.whoami()
+    world = World(sf, pairs)
+    rows = [plan_row(world, *pair) for pair in pairs]
+    write_csv(args.out, COLUMNS, ([me["org"] if c == "org_id" else r[c] for c in COLUMNS] for r in rows))
+    count = Counter(r["status"] for r in rows)
+    print(f"Plan for {clean(me['org_name'])}: " + ", ".join(f"{count[s]} {s}" for s in (PROPOSED, ASK, SKIPPED)) + ".")
+    print(f"Open {args.out}, type yes in the approve column of the rows you want, save it, then run apply.")
+    return 0
+
+
 # --- command line --------------------------------------------------------------------------------------------
 
 def main(argv=None):
@@ -276,6 +364,11 @@ def main(argv=None):
     c = sub.add_parser("export", help="pull the four CSV files the report reads")
     c.add_argument("--out", required=True, metavar="FOLDER", help="where to put them")
     c.set_defaults(run=cmd_export)
+    c = sub.add_parser("plan", help="propose a deal for each person in the report's lists")
+    c.add_argument("--from", required=True, nargs="+", dest="lists", metavar="LIST.csv",
+                   help="hand_raisers_off_deal.csv, stranded_leads.csv, or both")
+    c.add_argument("--out", required=True, metavar="PLAN.csv", help="where to write the plan")
+    c.set_defaults(run=cmd_plan)
     args = p.parse_args(argv)
     try:
         return args.run(args)
