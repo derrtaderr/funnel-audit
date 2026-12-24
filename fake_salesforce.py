@@ -64,7 +64,7 @@ class Org:
         self.id = self.new_id("Organization")
         self.user_id = self.new_id("User")
         self.name = "Demo Org"
-        self.hidden = set()  # kinds of record this user can't see
+        self.hidden = set()  # kinds of record nobody can see, and (user, record) pairs from hide()
         self.add("LeadStatus", MasterLabel="Open", SortOrder=1)
         self.add("LeadStatus", MasterLabel="Qualified", SortOrder=2, IsConverted=True)
 
@@ -90,6 +90,14 @@ class Org:
 
     def all(self, kind):
         return list(self.tables[kind].values())
+
+    def hide(self, rid, user):
+        """Keep one user from seeing one record. Hiding a deal hides its contact roles too."""
+        self.hidden.add((user, rid))
+
+    def sees(self, kind, row):
+        """Whether the current user can see a record."""
+        return kind not in self.hidden and not {(self.user_id, row["Id"]), (self.user_id, row.get("OpportunityId"))} & self.hidden
 
 
 def now():
@@ -243,7 +251,7 @@ class Query:
         return lambda row: (fold(self.value(row, field)) == want) == (op == "=")
 
     def run(self):
-        rows = sorted((r for r in self.org.all(self.kind) if self.kind not in self.org.hidden and self.where(r)),
+        rows = sorted((r for r in self.org.all(self.kind) if self.org.sees(self.kind, r) and self.where(r)),
                       key=lambda r: (str(self.value(r, self.order) or ""), r["Id"]))
         return [self.shape(r) for r in rows[:self.limit]]
 

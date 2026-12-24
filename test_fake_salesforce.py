@@ -218,6 +218,21 @@ class AwkwardMomentTests(FakeCase):
         self.org.hidden.add("OpportunityContactRole")
         self.assertEqual(self.soql("SELECT Id FROM OpportunityContactRole")[1]["records"], [])
 
+    def test_one_user_can_be_kept_from_seeing_one_deal_or_one_lead(self):
+        self.org.add("OpportunityContactRole", **self.body)
+        lead = self.org.add("Lead", Name="Bo", Email="bo@acme.com", Company="Acme")
+        other = self.org.add("Opportunity", Name="Other")
+        me = self.org.user_id
+        self.org.hide(self.deal, me)
+        self.org.hide(lead, me)
+
+        def seen():
+            return [[r["Id"] for r in self.soql(f"SELECT Id FROM {kind}")[1]["records"]]
+                    for kind in ("Opportunity", "OpportunityContactRole", "Lead")]
+        self.assertEqual(seen(), [[other], [], []])
+        self.org.user_id = self.org.new_id("User")
+        self.assertEqual([len(ids) for ids in seen()], [2, 1, 1])
+
 
 if __name__ == "__main__":
     unittest.main()
