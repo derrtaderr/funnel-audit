@@ -723,7 +723,7 @@ class UndoLog:
                     why = why and f"An earlier run got no clear answer. {why} Run it again as a user who can. {by_hand}"
             if why:
                 count["unknown"] += 1
-                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why}")
+                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why} {self.keep()}")
             else:
                 count["found" if found else "not written"] += 1
                 self.write(eid, **(found or {"state": "not written"}))
@@ -731,6 +731,11 @@ class UndoLog:
             print(f"An earlier run left {len(open_ones)} unfinished: {count['found']} found in Salesforce, "
                   f"{count['not written']} not written, {count['unknown']} unknown.")
         return count["unknown"]
+
+    def keep(self):
+        """What to say while a write is unknown. Another undo record knows nothing of it, so it would not wait."""
+        return ("Keep using this undo record until it's settled, also if you move the plan or make it again: "
+                f'apply ... --undo-file "{os.path.abspath(self.path)}"')
 
     def close(self):
         with contextlib.suppress(OSError):  # each line was already saved, or its failure was already said
@@ -978,7 +983,7 @@ def apply_rows(sf, log, user, approved, status):
             seen |= person
             kind, words = apply_row(sf, log, user, row, status)
         except Unknown as e:
-            kind, words, stop = "unknown", f"UNKNOWN. {e}", e.stop
+            kind, words, stop = "unknown", f"UNKNOWN. {e} {log.keep()}", e.stop
         except Problem as e:
             kind, words, stop = "not done", f"NOT DONE. {e}", e.stop
         count[kind] += 1

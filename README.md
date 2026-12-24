@@ -192,7 +192,7 @@ This takes off the people it attached. Conversions are listed, not reversed. It 
 
 If it stops halfway, run the same command again. It keeps a record on disk before each write and checks Salesforce for anything unfinished before it writes more. If any row fails, the others still run and the exit code is 1.
 
-If Salesforce gives no clear answer to a write and the change can't be found, the row says `UNKNOWN` and the run stops, because the write can still finish late. Wait a few minutes and run the same command again. It won't write anything until 10 minutes have passed or it finds the change.
+If Salesforce gives no clear answer to a write and the change can't be found, the row says `UNKNOWN` and the run stops, because the write can still finish late. Wait a few minutes and run the same command again. It won't write anything until 10 minutes have passed or it finds the change. Keep using the same undo record, which the message names in full. If you move the plan or make it again in another folder, add `--undo-file` with that name. A new undo record knows nothing about the open write, so the person could be put on the deal twice.
 
 ### Using HubSpot?
 

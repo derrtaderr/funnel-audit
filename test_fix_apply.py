@@ -725,6 +725,25 @@ class UnknownWriteTests(ApplyCase):
         for words in ("Ann Lee -> Acme renewal: UNKNOWN", "Wait a few minutes", "1 row was not tried", "1 unknown"):
             self.assertIn(words, self.out)
 
+    def test_the_message_names_the_undo_record_to_keep_using(self):
+        # A plan moved or made again in another folder starts a new undo record, which knows nothing of the wait.
+        self.approve()
+        self.fake.hold_next("POST")
+        here = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, here)
+        full = os.path.join(os.getcwd(), "undo.jsonl")
+        for _ in range(2):  # the run it happens in, and the next one
+            self.code, self.out = self.run_cmd("apply", "plan.csv")
+            self.assertEqual(self.code, 1)
+            self.assertIn("Keep using this undo record", self.out)
+            self.assertIn(f'--undo-file "{full}"', self.out)
+        os.makedirs("other")
+        os.rename("plan.csv", "other/plan.csv")
+        self.code, self.out = self.run_cmd("apply", "other/plan.csv", "--undo-file", full)
+        self.assertIn("UNKNOWN", self.out)
+        self.assertEqual(self.roles(), [])
+
     def test_running_again_too_soon_writes_nothing(self):
         self.approve((self.lead, self.deal), (self.bo_lead, self.deal))
         self.fake.hold_next("POST")
