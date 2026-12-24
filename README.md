@@ -195,7 +195,8 @@ The fix step is for Salesforce only. In HubSpot, [a workflow can create the deal
 
 ## Limits
 
-- Stranded-lead matching uses linked company ID first, then email domain, then company name. Company-name matches can pair two different companies with the same name, so the report and fix list say which match each row used. Free email domains (gmail.com and others) are ignored.
+- Stranded-lead matching uses linked company ID first, then email domain, then company name. Company-name matches can pair two different companies with the same name, so the report and fix list say which match each row used. Personal email domains (gmail.com and others) are ignored.
+- The list of personal email domains is longer than it was (yahoo.es, gmx.at, cox.net and many others). If you ran the report before, some people it matched by one of those domains may now be matched by company name or not at all, and the number of accounts can change.
 - Leads with no activity date can't be checked for stranding. The report counts them so a zero doesn't look like a clean bill of health.
 - Amounts in different currencies are added together as if they were one currency.
 - "Traced to a lead" means a contact on the won deal had the same email as a lead record. It says nothing about which campaign caused the deal.

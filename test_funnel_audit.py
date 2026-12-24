@@ -107,6 +107,13 @@ class PersonalAddressTests(unittest.TestCase):
             self.assertIsNone(fa.domain(f"ann@{d}"), d)
         self.assertEqual(fa.domain("ann@orange.com"), "orange.com")
 
+    def test_more_of_them(self):
+        for d in ("yahoo.es", "yahoo.it", "yahoo.com.mx", "yahoo.com.sg", "hotmail.es", "hotmail.com.br", "live.nl", "outlook.es",
+                  "gmx.at", "gmx.ch", "fastmail.com", "hey.com", "cox.net", "bellsouth.net", "charter.net", "shaw.ca", "uol.com.br",
+                  "sina.com", "privaterelay.appleid.com", "yandex.com", "zoho.com", "tutanota.com", "sky.com", "virginmedia.com",
+                  "bigpond.com", "seznam.cz", "wp.pl", "bluewin.ch", "telenet.be", "ziggo.nl", "xtra.co.nz", "duck.com"):
+            self.assertIsNone(fa.domain(f"ann@{d}"), d)
+
 
 class NewMeasureTests(unittest.TestCase):
     def test_company_id_match_when_names_differ(self):

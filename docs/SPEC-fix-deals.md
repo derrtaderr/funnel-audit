@@ -139,7 +139,7 @@ characters from the CRM are removed before printing. The token is sent only to t
 - `sf org display` no longer prints the access token in current versions of the Salesforce CLI. The README
   gives `sf org auth show-access-token` for the token and `sf org display` for the address.
 
-- The report's list of personal email domains is longer now (yahoo.co.uk, web.de, qq.com and others). The report
+- The report's list of personal email domains is longer now (yahoo.co.uk, gmx.at, cox.net and others). The report
   and the plan share it. With the short list, two strangers with yahoo.co.uk addresses looked like colleagues.
 
 ## Known limits

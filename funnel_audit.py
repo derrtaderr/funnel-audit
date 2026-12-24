@@ -88,6 +88,26 @@ FREE_MAIL = {
     "hotmail.co.uk", "hotmail.fr", "hotmail.de", "hotmail.it", "live.co.uk", "outlook.fr", "outlook.de", "btinternet.com",
     "web.de", "gmx.de", "gmx.net", "t-online.de", "orange.fr", "wanadoo.fr", "free.fr", "laposte.net", "libero.it",
     "mail.ru", "yandex.ru", "qq.com", "163.com", "126.com", "naver.com", "rediffmail.com",
+    # The same large providers in other countries
+    "yahoo.es", "yahoo.it", "yahoo.ie", "yahoo.gr", "yahoo.pl", "yahoo.ro", "yahoo.se", "yahoo.no", "yahoo.dk", "yahoo.co.id",
+    "yahoo.co.nz", "yahoo.co.za", "yahoo.co.kr", "yahoo.com.mx", "yahoo.com.ar", "yahoo.com.co", "yahoo.com.sg", "yahoo.com.hk",
+    "yahoo.com.tw", "yahoo.com.ph", "yahoo.com.vn", "yahoo.com.my", "yahoo.com.tr", "hotmail.es", "hotmail.nl", "hotmail.be",
+    "hotmail.ca", "hotmail.ch", "hotmail.se", "hotmail.no", "hotmail.dk", "hotmail.gr", "hotmail.com.br", "hotmail.com.ar",
+    "hotmail.com.mx", "hotmail.com.au", "hotmail.co.jp", "live.nl", "live.fr", "live.de", "live.it", "live.be", "live.ca",
+    "live.se", "live.no", "live.dk", "live.ie", "live.com.au", "live.com.mx", "live.com.pt", "outlook.es", "outlook.it",
+    "outlook.pt", "outlook.be", "outlook.ie", "outlook.jp", "outlook.com.br", "outlook.com.au", "gmx.at", "gmx.ch", "gmx.fr",
+    "gmx.co.uk", "yandex.com", "ya.ru",
+    # Private and paid personal mail
+    "fastmail.com", "fastmail.fm", "hey.com", "zoho.com", "zohomail.com", "tutanota.com", "tutanota.de", "tuta.com", "tuta.io",
+    "tutamail.com", "hushmail.com", "inbox.com", "duck.com", "mozmail.com", "privaterelay.appleid.com",
+    # Addresses that come with a home internet line, and national providers
+    "cox.net", "bellsouth.net", "charter.net", "earthlink.net", "juno.com", "optonline.net", "windstream.net", "frontiernet.net",
+    "shaw.ca", "sympatico.ca", "telus.net", "sky.com", "virginmedia.com", "ntlworld.com", "talktalk.net", "blueyonder.co.uk",
+    "bigpond.com", "bigpond.net.au", "optusnet.com.au", "xtra.co.nz", "uol.com.br", "bol.com.br", "terra.com.br", "ig.com.br",
+    "sina.com", "sina.cn", "sohu.com", "foxmail.com", "yeah.net", "139.com", "hanmail.net", "daum.net", "nate.com",
+    "bk.ru", "list.ru", "inbox.ru", "rambler.ru", "ukr.net", "seznam.cz", "wp.pl", "onet.pl", "o2.pl", "interia.pl", "abv.bg",
+    "virgilio.it", "alice.it", "tin.it", "tiscali.it", "freenet.de", "arcor.de", "sfr.fr", "neuf.fr", "bbox.fr", "skynet.be",
+    "telenet.be", "ziggo.nl", "planet.nl", "home.nl", "bluewin.ch", "hispeed.ch",
 }
 WON_WORDS = ("closed won", "closedwon", "won")
 LOST_WORDS = ("closed lost", "closedlost", "lost")
