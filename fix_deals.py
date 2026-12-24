@@ -3,10 +3,13 @@
 
 Standard library only. Unlike funnel_audit.py, this script connects to Salesforce.
 """
+import argparse
+import csv
 import http.client
 import json
 import os
 import re
+import sys
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -171,3 +174,77 @@ def connect():
     if p.hostname.endswith(".lightning.force.com"):
         raise SalesforceError("SF_INSTANCE_URL is the browser address. Use the one that ends in my.salesforce.com")
     return Salesforce(url, token)
+
+
+# --- files ---------------------------------------------------------------------------------------------------
+
+def safe_cell(value):
+    """A CSV cell a spreadsheet will show as text, never run as a formula."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return str(value).lower()
+    text = str(value)
+    if text.strip()[:1] in tuple("=+-@\uff1d\uff0b\uff0d\uff20") and not re.fullmatch(r"[+-]?\d+(\.\d+)?", text):
+        return "'" + text
+    return text
+
+
+def write_csv(path, header, rows):
+    """Write next to the target, then swap it in, so a failure never leaves half a file."""
+    tmp = path + ".part"
+    with open(tmp, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(header)
+        w.writerows([safe_cell(v) for v in row] for row in rows)
+    os.replace(tmp, path)
+
+
+# --- export --------------------------------------------------------------------------------------------------
+
+EXPORTS = [  # file, object, and the fields funnel_audit.py reads
+    ("leads", "Lead", ["Id", "Name", "Email", "Company", "IsConverted", "ConvertedOpportunityId", "LeadSource",
+                       "CreatedDate", "LastActivityDate"]),
+    ("opportunities", "Opportunity", ["Id", "Name", "Account.Name", "AccountId", "CreatedDate", "StageName", "IsClosed",
+                                      "IsWon", "Amount"]),
+    ("contact_roles", "OpportunityContactRole", ["OpportunityId", "ContactId"]),
+    ("contacts", "Contact", ["Id", "Email"]),
+]
+
+
+def cell(row, field):
+    for part in field.split("."):
+        row = (row or {}).get(part)
+    return row
+
+
+def cmd_export(args):
+    sf = connect()
+    pulled = [(name, fields, list(sf.query(f"SELECT {', '.join(fields)} FROM {kind}"))) for name, kind, fields in EXPORTS]
+    os.makedirs(args.out, exist_ok=True)
+    for name, fields, rows in pulled:
+        write_csv(os.path.join(args.out, f"{name}.csv"), [f.replace(".", " ") for f in fields],
+                  ([cell(r, f) for f in fields] for r in rows))
+    counts = ", ".join(f"{len(rows):,} {name.replace('_', ' ')}" for name, _, rows in pulled)
+    print(f"Pulled {counts} into {args.out}")
+    return 0
+
+
+# --- command line --------------------------------------------------------------------------------------------
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = p.add_subparsers(dest="command", required=True)
+    c = sub.add_parser("export", help="pull the four CSV files the report reads")
+    c.add_argument("--out", required=True, metavar="FOLDER", help="where to put them")
+    c.set_defaults(run=cmd_export)
+    args = p.parse_args(argv)
+    try:
+        return args.run(args)
+    except SalesforceError as e:
+        print(e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
