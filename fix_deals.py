@@ -285,12 +285,15 @@ class World:
 
     def __init__(self, sf, pairs):
         lead_ids, deal_ids = {a for a, _ in pairs}, {b for _, b in pairs}
-        self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource", "CreatedDate"], "Id", lead_ids))
+        self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource", "CreatedDate", "IsConverted",
+                                              "ConvertedContactId", "ConvertedOpportunityId"], "Id", lead_ids))
         fields = ["Name", "AccountId", "Account.Name", "Account.Website", "StageName", "Amount", "IsClosed", "IsWon",
                   "CreatedDate"]
         self.deals = by_id(sf.find("Opportunity", fields, "Id", deal_ids))
         accounts = {d["AccountId"] for d in self.deals.values()} - {None}
         self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", accounts)))
+        self.roles = sf.find("OpportunityContactRole", ["OpportunityId", "ContactId", "Contact.Email"], "OpportunityId",
+                             set(self.deals))
         emails = {lower(r["Email"]) for r in self.leads.values()} - {""}
         domains = {fa.domain(e) for e in emails} - {None}
         fields = ["Name", "Email", "AccountId", "CreatedDate"]
@@ -316,10 +319,29 @@ class World:
 
         A deal won before the lead came in can't have come from the lead, so it doesn't count.
         """
-        accounts = {self.deals[d]["AccountId"] for d in listed}
+        accounts = {self.deals[d]["AccountId"] for d in listed if not self.dead(d)}
         found = [d["Id"] for d in self.deals.values() if d["AccountId"] in accounts and d["Id"] not in listed
                  and (not d["IsClosed"] or d["IsWon"] and d["CreatedDate"][:10] >= lead["CreatedDate"][:10])]
         return list(listed) + sorted(found)
+
+    def dead(self, deal_id):
+        """Why nobody should be put on this deal, or None."""
+        deal = self.deals.get(deal_id)
+        if not deal:
+            return "The deal was deleted, or you can't see it."
+        if deal["IsClosed"] and not deal["IsWon"]:
+            return "The deal was lost."
+        if not deal["AccountId"]:
+            return "The deal has no account, so there is nothing to match on."
+        return None
+
+    def already_on(self, lead, deal_ids):
+        """The first of these deals this lead is on, by its email, its contact or its conversion."""
+        email = lower(lead["Email"])
+        on = {r["OpportunityId"] for r in self.roles if email and lower(cell(r, "Contact.Email")) == email
+              or lead["ConvertedContactId"] and r["ContactId"] == lead["ConvertedContactId"]}
+        on.add(lead["ConvertedOpportunityId"])
+        return next((d for d in deal_ids if d in on), None)
 
     def match(self, lead, deal):
         """How this lead ties to the deal's account: (matched by, why, contacts there with its email)."""
@@ -363,9 +385,36 @@ def amount(value):
 
 
 def plan_lead(world, lead_id, listed):
-    """The plan rows for one lead: one for each live deal it could go on."""
-    deals = world.candidates(world.leads[lead_id], listed)
-    return [plan_row(world, lead_id, d, [o for o in deals if o != d]) for d in deals]
+    """The plan rows for one lead: one for each live deal it could go on, or a skipped row saying why not."""
+    lead = world.leads.get(lead_id)
+    if not lead:
+        return [skipped_row(world, lead_id, d, "The lead was deleted, or you can't see it.") for d in listed]
+    deals = world.candidates(lead, listed)
+    on = world.already_on(lead, deals)
+    if on:
+        why = f"Already on the deal {world.deals[on]['Name']} ({on})."
+        return [skipped_row(world, lead_id, d, why, on) for d in listed]
+    if lead["IsConverted"]:
+        why = (f"Already converted, and its contact ({lead['ConvertedContactId'] or 'none'}) is not on this deal. "
+               "Add that contact to the deal by hand.")
+        return [skipped_row(world, lead_id, d, why) for d in listed]
+    live = [d for d in deals if not world.dead(d)]
+    return ([plan_row(world, lead_id, d, [o for o in live if o != d]) for d in live]
+            + [skipped_row(world, lead_id, d, world.dead(d)) for d in deals if d not in live])
+
+
+def base_row(world, lead_id, deal_id):
+    """What the plan shows about a lead and a deal, as far as they still exist."""
+    lead, deal = world.leads.get(lead_id) or {}, world.deals.get(deal_id) or {}
+    return {"approve": "", "lead_id": lead_id, "lead_name": lead.get("Name"), "email": lead.get("Email"),
+            "company": lead.get("Company"), "deal_id": deal_id, "deal_name": deal.get("Name"),
+            "deal_stage": deal.get("StageName"), "deal_amount": amount(deal.get("Amount")),
+            "account_id": deal.get("AccountId"), "account_name": cell(deal, "Account.Name")}
+
+
+def skipped_row(world, lead_id, deal_id, why, on=None):
+    """`on` is the deal this person is already on, if that is the reason."""
+    return {**base_row(world, lead_id, deal_id), "status": SKIPPED, "why": why, "on": on}
 
 
 def plan_row(world, lead_id, deal_id, others):
@@ -389,11 +438,8 @@ def plan_row(world, lead_id, deal_id, others):
         effects = "Can be undone. The lead itself stays open."
     else:
         effects = "Can't be undone."
-    return {"approve": "", "status": status, "action": "attach" if contact else "convert",
-            "lead_id": lead_id, "lead_name": lead["Name"], "email": lead["Email"], "company": lead["Company"],
-            "deal_id": deal_id, "deal_name": deal["Name"], "deal_stage": deal["StageName"], "deal_amount": amount(deal["Amount"]),
-            "account_id": deal["AccountId"], "account_name": cell(deal, "Account.Name"), "contact_id": contact and contact["Id"],
-            "matched_by": how, "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
+    return {**base_row(world, lead_id, deal_id), "status": status, "action": "attach" if contact else "convert",
+            "contact_id": contact and contact["Id"], "matched_by": how, "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
             "other_accounts": " ".join(lookalikes)}
 
 
@@ -412,7 +458,7 @@ def cmd_plan(args):
     for lead_id, deal_id in pairs:
         listed.setdefault(lead_id, []).append(deal_id)
     rows = [row for lead_id, deals in listed.items() for row in plan_lead(world, lead_id, deals)]
-    write_csv(args.out, COLUMNS, ([me["org"] if c == "org_id" else r[c] for c in COLUMNS] for r in rows))
+    write_csv(args.out, COLUMNS, ([me["org"] if c == "org_id" else r.get(c) for c in COLUMNS] for r in rows))
     count = Counter(r["status"] for r in rows)
     print(f"Plan for {clean(me['org_name'])}: " + ", ".join(f"{count[s]} {s}" for s in (PROPOSED, ASK, SKIPPED)) + ".")
     print(f"Open {args.out}, type yes in the approve column of the rows you want, save it, then run apply.")

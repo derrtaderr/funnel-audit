@@ -137,5 +137,56 @@ class NeedsAPersonTests(PlanCase):
         self.assertEqual(self.asks("2 contacts")[0]["contact_id"], old)
 
 
+class SkippedTests(PlanCase):
+    def skipped(self, *words, pairs=()):
+        row, = self.plan(*pairs)
+        self.assertEqual((row["status"], row["action"]), ("skipped", ""))
+        for w in words:
+            self.assertIn(w, row["why"])
+        return row
+
+    def test_already_on_the_deal(self):
+        self.attach(self.add_contact("Ann", "ANN@acme.com"))
+        self.skipped("Already on")
+
+    def test_already_on_another_live_deal_at_the_account(self):
+        # Attaching to the listed deal as well would put one demo request on two deals.
+        other = self.add_deal("Acme expansion", self.acct)
+        self.attach(self.add_contact("Ann", "ann@acme.com"), other)
+        rows = self.plan()
+        self.assertEqual({r["status"] for r in rows}, {"skipped"})
+        self.assertIn(other, rows[0]["why"])
+
+    def test_already_converted_names_the_contact_left_off(self):
+        ann = self.add_contact("Ann", "ann@acme.com")
+        self.org.get("Lead", self.lead).update(IsConverted=True, ConvertedContactId=ann, ConvertedAccountId=self.acct)
+        self.skipped("Already converted", ann)
+
+    def test_converted_onto_this_deal(self):
+        self.org.get("Lead", self.lead).update(IsConverted=True, ConvertedOpportunityId=self.deal)
+        self.skipped("Already on")
+
+    def test_lead_deleted(self):
+        del self.org.tables["Lead"][self.lead]
+        self.assertEqual(self.skipped("lead", "deleted")["lead_id"], self.lead)
+
+    def test_deal_deleted(self):
+        del self.org.tables["Opportunity"][self.deal]
+        self.assertEqual(self.skipped("deal", "deleted")["deal_id"], self.deal)
+
+    def test_deal_lost(self):
+        self.org.get("Opportunity", self.deal).update(StageName="Closed Lost", IsClosed=True)
+        self.skipped("lost")
+
+    def test_deal_without_an_account(self):
+        self.org.get("Opportunity", self.deal)["AccountId"] = None
+        self.skipped("no account")
+
+    def test_a_dead_deal_does_not_hide_the_live_one_in_the_same_list(self):
+        lost = self.add_deal("Lost", self.acct, StageName="Closed Lost", IsClosed=True)
+        rows = self.plan((self.lead, lost), (self.lead, self.deal))
+        self.assertEqual({r["deal_id"]: r["status"] for r in rows}, {lost: "skipped", self.deal: "proposed"})
+
+
 if __name__ == "__main__":
     unittest.main()
