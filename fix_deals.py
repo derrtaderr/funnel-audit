@@ -541,9 +541,15 @@ class UndoLog:
         try:
             self._lock()
             self.f.seek(0)
+            line = "\n"
             for line in self.f:
-                e = json.loads(line)
+                try:
+                    e = json.loads(line)
+                except ValueError:
+                    continue  # cut short by a crash; the lines before it say what to check
                 self.entries.setdefault(e["id"], {}).update(e)
+            if not line.endswith("\n"):
+                self.f.write("\n")
             if any(e["org"] != org for e in self.entries.values()):
                 raise Problem(f"{path} belongs to another Salesforce org. Use --undo-file with a new name.")
             if new:
@@ -571,8 +577,32 @@ class UndoLog:
         self.write(eid, state="writing", org=self.org, **fields)
         return eid
 
+    def settle(self, sf):
+        """Finish the records an earlier run left open, by looking at what Salesforce has now."""
+        open_ones = [i for i, e in self.entries.items() if e["state"] == "writing"]
+        for eid in open_ones:
+            self.write(eid, **(landed(sf, self.entries[eid]) or {"state": "not written"}))
+        if open_ones:
+            print(f"Checked {len(open_ones)} unfinished from an earlier run and completed the undo record.")
+
     def close(self):
         self.f.close()
+
+
+def landed(sf, entry):
+    """Whether a write whose answer never came did happen. Returns what to record, or None.
+
+    The person was not on the deal when the record was started, so a contact role by the same user is ours.
+    """
+    if entry["action"] == "attach":
+        for r in sf.query("SELECT Id FROM OpportunityContactRole WHERE OpportunityId = " + quote(entry["deal"])
+                          + f" AND ContactId = {quote(entry['contact'])} AND CreatedById = {quote(entry['user'])}"):
+            return {"state": "done", "role": r["Id"]}
+    else:
+        for r in sf.query(f"SELECT ConvertedContactId FROM Lead WHERE Id = {quote(entry['lead'])}"
+                          f" AND ConvertedOpportunityId = {quote(entry['deal'])}"):
+            return {"state": "done", "contact": r["ConvertedContactId"]}
+    return None
 
 
 def sync_folder(path):
@@ -660,13 +690,17 @@ def apply_row(sf, log, user, row, status):
                       account=live["account_id"], contact=live["contact_id"])
     try:
         if live["action"] == "convert":
-            done = {"contact": sf.convert(live["lead_id"], live["account_id"], live["deal_id"], status)}
+            done = {"state": "done", "contact": sf.convert(live["lead_id"], live["account_id"], live["deal_id"], status)}
         else:
-            done = {"role": sf.attach(live["deal_id"], live["contact_id"])}
-    except Problem:
-        log.write(entry, state="not written")
-        raise
-    log.write(entry, state="done", **done)
+            done = {"state": "done", "role": sf.attach(live["deal_id"], live["contact_id"])}
+    except Problem as e:
+        if not e.unsure:
+            log.write(entry, state="not written")
+            raise
+        done = landed(sf, log.entries[entry])
+        if not done:
+            raise Problem(f"{e} It doesn't show in Salesforce. Run apply again to check and retry.") from None
+    log.write(entry, **done)
     after = World(sf, [(row["lead_id"], row["deal_id"])])
     if not after.already_on(after.leads[row["lead_id"]], [row["deal_id"]]):
         raise Problem("Salesforce accepted this, but the person is not on the deal when read back.")
@@ -684,6 +718,7 @@ def cmd_apply(args):
     status = converted_status(sf, args.converted_status) if args.convert_leads else None
     log = UndoLog(args.undo_file or os.path.join(os.path.dirname(args.plan), "undo.jsonl"), me["org"])
     try:
+        log.settle(sf)
         return apply_rows(sf, log, me["user"], approved, status)
     finally:
         log.close()
@@ -739,6 +774,9 @@ def main(argv=None):
         return args.run(args)
     except Problem as e:
         print(e, file=sys.stderr)
+    except KeyboardInterrupt:
+        print("Stopped. Run the same command again to pick up where it left off.", file=sys.stderr)
+        return 130
     except (OSError, csv.Error, UnicodeDecodeError) as e:
         name = getattr(e, "filename", None)
         print(clean(f"Couldn't use {name}: {e.strerror}" if name else f"Couldn't read that file: {e}"), file=sys.stderr)

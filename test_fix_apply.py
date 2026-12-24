@@ -324,5 +324,113 @@ class UndoRecordTests(ApplyCase):
         self.assertEqual(self.code, 0, self.out)
 
 
+class Crash(BaseException):
+    """The program dying on the spot: nothing in fix_deals catches this."""
+
+
+class CrashTests(ApplyCase):
+    def setUp(self):
+        super().setUp()
+        self.ann = self.add_contact("Ann Lee", "ann@acme.com")
+
+    def die_in(self, owner, name, *flags):
+        """Run apply and die on entering this function."""
+        with mock.patch.object(owner, name, side_effect=Crash):
+            with self.assertRaises(Crash):
+                self.apply(*flags)
+
+    def last_state(self):
+        return {e["id"]: e["state"] for e in self.log() if "state" in e}
+
+    def die_after_the_write(self, *flags):
+        real = fd.UndoLog.write
+
+        def write(log, eid, **fields):
+            if fields.get("state") == "done":
+                raise Crash
+            return real(log, eid, **fields)
+        with mock.patch.object(fd.UndoLog, "write", write):
+            with self.assertRaises(Crash):
+                self.apply(*flags)
+
+    def test_dying_between_the_write_and_the_record_never_attaches_twice(self):
+        self.approve()
+        self.die_after_the_write()
+        self.assertEqual(list(self.last_state().values()), ["writing"])
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1))
+        self.assertEqual(list(self.last_state().values()), ["done"])
+        self.assertIn(self.roles()[0]["Id"], [e.get("role") for e in self.log()])
+        self.assertIn("earlier run", self.out)
+
+    def test_dying_before_the_write_is_picked_up_again(self):
+        self.approve()
+        self.die_in(fd.Salesforce, "attach")
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 1))
+        self.assertEqual(sorted(self.last_state().values()), ["done", "not written"])
+
+    def test_someone_elses_work_after_a_crash_is_not_claimed(self):
+        self.approve()
+        self.die_in(fd.Salesforce, "attach")
+        self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=self.ann, CreatedById=self.org.new_id("User"))
+        self.apply()
+        self.assertEqual((self.fake.writes, list(self.last_state().values())), ([], ["not written"]))
+
+    def test_dying_after_a_conversion(self):
+        self.org.tables["Contact"].clear()
+        self.approve()
+        self.die_after_the_write("--convert-leads")
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1))
+        self.assertEqual(list(self.last_state().values()), ["done"])
+
+    def test_a_line_cut_short_by_the_crash(self):
+        self.approve()
+        self.die_after_the_write()
+        with open(self.path("undo.jsonl"), "a") as f:
+            f.write('{"id": "' + self.log()[0]["id"] + '", "sta')
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1), self.out)
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+
+    def test_no_answer_but_the_write_landed(self):
+        self.approve()
+        self.fake.drop_next("POST")
+        self.apply()
+        self.assertEqual((self.code, len(self.fake.writes), len(self.roles())), (0, 1, 1), self.out)
+        self.assertEqual(list(self.last_state().values()), ["done"])
+
+    def test_no_answer_and_nothing_landed(self):
+        self.approve()
+        self.fake.answer_next("POST", 503, "<html>busy</html>")
+        self.apply()
+        self.assertEqual((self.code, self.roles()), (1, []))
+        self.assertIn("Run apply again", self.out)
+        self.assertEqual(list(self.last_state().values()), ["writing"], "it could still land late")
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 1))
+
+    def test_a_conversion_with_no_answer(self):
+        self.org.tables["Contact"].clear()
+        self.approve()
+        real = fd.Salesforce.convert
+
+        def convert(sf, *a):
+            self.fake.drop_next("SOAP")
+            return real(sf, *a)
+        with mock.patch.object(fd.Salesforce, "convert", convert):
+            self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.fake.writes), len(self.roles())), (0, 1, 1), self.out)
+
+    def test_ctrl_c_is_one_plain_line(self):
+        self.approve()
+        with mock.patch.object(fd.Salesforce, "attach", side_effect=KeyboardInterrupt):
+            self.apply()
+        self.assertEqual(self.code, 130)
+        self.assertIn("Run the same command again", self.out)
+
+
 if __name__ == "__main__":
     unittest.main()
