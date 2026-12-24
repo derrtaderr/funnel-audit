@@ -223,6 +223,10 @@ class PeopleOnTheDealTests(PlanCase):
         self.attach(bo)
         self.assertEqual(self.on_deal(), "Bo (no email)")
 
+    def test_a_contact_without_a_name_still_shows_its_email(self):
+        self.attach(self.add_contact(None, "bo@acme.com"))
+        self.assertEqual(self.on_deal(), "no name (bo@acme.com)")
+
     def test_a_long_list_is_cut(self):
         for i in range(10):
             self.attach(self.add_contact(f"P{i:02}", None))
@@ -274,7 +278,9 @@ class SharedEmailTests(PlanCase):
         ann = self.add_contact("Ann LEE", "info@acme.com")
         row, = self.plan()
         self.assertEqual((row["status"], row["contact_id"]), ("needs a person", ann))
-        self.assertIn(f"2 contacts on this account have this email. This row uses Ann LEE ({ann})", row["why"])
+        self.assertIn(f"2 contacts on this account have this email. This row uses Ann LEE ({ann}), the one with the lead's name", row["why"])
+        self.add_contact("Ann Lee", "info@acme.com", CreatedDate="2100-01-01T00:00:00.000+0000")
+        self.assertIn(f"This row uses Ann LEE ({ann}), the oldest with the lead's name", self.plan()[0]["why"])
         self.org.get("Lead", self.lead)["Name"] = "Cy Ray"
         row, = self.plan()
         self.assertEqual((row["status"], row["contact_id"]), ("needs a person", bo))

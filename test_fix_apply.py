@@ -265,6 +265,12 @@ class ChangedSinceThePlanTests(ApplyCase):
                     self.refused(f"the people on the deal were 'Bo Diaz (bo@gmail.com)', now '{said}'")
                     self.org.get("Contact", bo)[field] = old
 
+    def test_a_name_that_looks_like_a_formula_is_no_change(self):
+        self.attach(self.add_contact("=Bo", None))
+        self.approve()
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
     def test_a_change_past_the_tenth_person_counts_too(self):
         many = [self.add_contact(f"P{i:02}", None) for i in range(12)]
         roles = [self.attach(c) for c in many]
