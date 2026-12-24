@@ -82,7 +82,32 @@ REQUIRED = {"leads": ["id"], "opps": ["id"], "roles": ["opp_id", "contact_id"], 
 
 FREE_MAIL = {
     "gmail.com", "yahoo.com", "hotmail.com", "outlook.com", "icloud.com", "aol.com",
-    "live.com", "msn.com", "proton.me", "protonmail.com", "me.com", "gmx.com",
+    "live.com", "msn.com", "proton.me", "protonmail.com", "pm.me", "me.com", "mac.com", "gmx.com",
+    "googlemail.com", "ymail.com", "rocketmail.com", "mail.com", "comcast.net", "verizon.net", "att.net", "sbcglobal.net",
+    "yahoo.co.uk", "yahoo.co.in", "yahoo.ca", "yahoo.fr", "yahoo.de", "yahoo.com.br", "yahoo.com.au", "yahoo.co.jp",
+    "hotmail.co.uk", "hotmail.fr", "hotmail.de", "hotmail.it", "live.co.uk", "outlook.fr", "outlook.de", "btinternet.com",
+    "web.de", "gmx.de", "gmx.net", "t-online.de", "orange.fr", "wanadoo.fr", "free.fr", "laposte.net", "libero.it",
+    "mail.ru", "yandex.ru", "qq.com", "163.com", "126.com", "naver.com", "rediffmail.com",
+    # The same large providers in other countries
+    "yahoo.es", "yahoo.it", "yahoo.ie", "yahoo.gr", "yahoo.pl", "yahoo.ro", "yahoo.se", "yahoo.no", "yahoo.dk", "yahoo.co.id",
+    "yahoo.co.nz", "yahoo.co.za", "yahoo.co.kr", "yahoo.com.mx", "yahoo.com.ar", "yahoo.com.co", "yahoo.com.sg", "yahoo.com.hk",
+    "yahoo.com.tw", "yahoo.com.ph", "yahoo.com.vn", "yahoo.com.my", "yahoo.com.tr", "hotmail.es", "hotmail.nl", "hotmail.be",
+    "hotmail.ca", "hotmail.ch", "hotmail.se", "hotmail.no", "hotmail.dk", "hotmail.gr", "hotmail.com.br", "hotmail.com.ar",
+    "hotmail.com.mx", "hotmail.com.au", "hotmail.co.jp", "live.nl", "live.fr", "live.de", "live.it", "live.be", "live.ca",
+    "live.se", "live.no", "live.dk", "live.ie", "live.com.au", "live.com.mx", "live.com.pt", "outlook.es", "outlook.it",
+    "outlook.pt", "outlook.be", "outlook.ie", "outlook.jp", "outlook.com.br", "outlook.com.au", "gmx.at", "gmx.ch", "gmx.fr",
+    "gmx.co.uk", "yandex.com", "ya.ru",
+    # Private and paid personal mail
+    "fastmail.com", "fastmail.fm", "hey.com", "zoho.com", "zohomail.com", "tutanota.com", "tutanota.de", "tuta.com", "tuta.io",
+    "tutamail.com", "hushmail.com", "inbox.com", "duck.com", "mozmail.com", "privaterelay.appleid.com",
+    # Addresses that come with a home internet line, and national providers
+    "cox.net", "bellsouth.net", "charter.net", "earthlink.net", "juno.com", "optonline.net", "windstream.net", "frontiernet.net",
+    "shaw.ca", "sympatico.ca", "telus.net", "sky.com", "virginmedia.com", "ntlworld.com", "talktalk.net", "blueyonder.co.uk",
+    "bigpond.com", "bigpond.net.au", "optusnet.com.au", "xtra.co.nz", "uol.com.br", "bol.com.br", "terra.com.br", "ig.com.br",
+    "sina.com", "sina.cn", "sohu.com", "foxmail.com", "yeah.net", "139.com", "hanmail.net", "daum.net", "nate.com",
+    "bk.ru", "list.ru", "inbox.ru", "rambler.ru", "ukr.net", "seznam.cz", "wp.pl", "onet.pl", "o2.pl", "interia.pl", "abv.bg",
+    "virgilio.it", "alice.it", "tin.it", "tiscali.it", "freenet.de", "arcor.de", "sfr.fr", "neuf.fr", "bbox.fr", "skynet.be",
+    "telenet.be", "ziggo.nl", "planet.nl", "home.nl", "bluewin.ch", "hispeed.ch",
 }
 WON_WORDS = ("closed won", "closedwon", "won")
 LOST_WORDS = ("closed lost", "closedlost", "lost")
@@ -494,10 +519,11 @@ MATCH = {"id": "linked company", "dom": "email domain", "name": "company name"}
 
 
 def write_fix_lists(r, folder):
+    """The mark utf-8-sig adds at the start of each file is what makes Excel read accented names correctly."""
     os.makedirs(folder, exist_ok=True)
     files = {}
     p = os.path.join(folder, "stranded_leads.csv")
-    with open(p, "w", newline="") as f:
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["lead_id", "email", "company", "last_activity", "deal_id", "deal", "stage", "amount", "matched_by"])
         for l, o, how in sorted(r["stranded"], key=lambda x: -money(x[1].get("amount"))):
@@ -506,7 +532,7 @@ def write_fix_lists(r, folder):
     files["stranded_leads"] = p
     if r["links_supplied"]:
         p = os.path.join(folder, "deals_no_contact.csv")
-        with open(p, "w", newline="") as f:
+        with open(p, "w", newline="", encoding="utf-8-sig") as f:
             w = csv.writer(f)
             w.writerow(["deal_id", "deal", "account", "stage", "state", "amount", "created"])
             for o in sorted(r["no_people"], key=lambda o: (r["state"][o["id"]] != "won", -money(o.get("amount")))):
@@ -514,7 +540,7 @@ def write_fix_lists(r, folder):
                             o.get("amount", ""), o.get("created", "")])
         files["deals_no_contact"] = p
     p = os.path.join(folder, "hand_raisers_off_deal.csv")
-    with open(p, "w", newline="") as f:
+    with open(p, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(["lead_id", "email", "company", "created", "deal_id", "deal", "stage", "amount"])
         for l, o in r["hr_off_deal"]:
@@ -524,7 +550,15 @@ def write_fix_lists(r, folder):
     return files
 
 
+def any_name_prints():
+    """Print a character this terminal doesn't have as an escape, so an odd name never stops a run."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def main(argv=None):
+    any_name_prints()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--leads", required=True, help="Salesforce Leads export, or HubSpot contacts export")
     p.add_argument("--opps", required=True, help="Salesforce Opportunities export, or HubSpot deals export")
@@ -543,7 +577,7 @@ def main(argv=None):
               since=parse_date(a.since) if a.since else None, hand_raiser=a.hand_raiser)
     text = report(r)
     if a.out:
-        with open(a.out, "w") as f:
+        with open(a.out, "w", encoding="utf-8") as f:
             f.write(text)
         print(f"Report written to {a.out}")
     else:

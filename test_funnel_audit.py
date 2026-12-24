@@ -1,6 +1,8 @@
 import csv
 import datetime as dt
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -100,6 +102,21 @@ class AuditTests(unittest.TestCase):
         self.assertIn("boss@epsilon.com", text)
 
 
+class PersonalAddressTests(unittest.TestCase):
+    def test_personal_addresses_outside_the_us_are_not_a_company(self):
+        for d in ("yahoo.co.uk", "hotmail.co.uk", "googlemail.com", "web.de", "gmx.de", "orange.fr", "yahoo.fr", "libero.it",
+                  "qq.com", "163.com", "yahoo.co.in", "mail.ru", "comcast.net", "pm.me", "mail.com", "ymail.com"):
+            self.assertIsNone(fa.domain(f"ann@{d}"), d)
+        self.assertEqual(fa.domain("ann@orange.com"), "orange.com")
+
+    def test_more_of_them(self):
+        for d in ("yahoo.es", "yahoo.it", "yahoo.com.mx", "yahoo.com.sg", "hotmail.es", "hotmail.com.br", "live.nl", "outlook.es",
+                  "gmx.at", "gmx.ch", "fastmail.com", "hey.com", "cox.net", "bellsouth.net", "charter.net", "shaw.ca", "uol.com.br",
+                  "sina.com", "privaterelay.appleid.com", "yandex.com", "zoho.com", "tutanota.com", "sky.com", "virginmedia.com",
+                  "bigpond.com", "seznam.cz", "wp.pl", "bluewin.ch", "telenet.be", "ziggo.nl", "xtra.co.nz", "duck.com"):
+            self.assertIsNone(fa.domain(f"ann@{d}"), d)
+
+
 class NewMeasureTests(unittest.TestCase):
     def test_company_id_match_when_names_differ(self):
         # Seen in a real HubSpot portal: the contact's free-text company differs from the linked company record.
@@ -141,6 +158,30 @@ class NewMeasureTests(unittest.TestCase):
         r = fa.audit([{"id": "a", "email": "a@x.com", "deal_ids": ""}], [opp("o1", "Closed Won", 10)], today=TODAY)
         self.assertTrue(r["links_supplied"])
         self.assertEqual(r["n_no_people"], 1)
+
+    def test_files_keep_accented_names_in_excel(self):
+        leads = [{"id": "l", "email": "zo\u00eb@acme.com", "company": "Zo\u00eb \u6797", "converted": "false", "created": "2026-05-01",
+                  "last_activity": "2026-12-01", "source": "Demo Request"}]
+        opps = [{"id": "o", "name": "Zo\u00eb \u6797", "account": "Zo\u00eb \u6797", "created": "2026-06-01", "stage": "Proposal"}]
+        r = fa.audit(leads, opps, [], [], today=TODAY)
+        with tempfile.TemporaryDirectory() as d:
+            for name, path in fa.write_fix_lists(r, d).items():
+                with self.subTest(name=name), open(path, "rb") as f:
+                    text = f.read()
+                    self.assertTrue(text.startswith(b"\xef\xbb\xbf"))
+                    self.assertIn("Zo\u00eb \u6797".encode(), text)
+
+    def test_a_name_the_terminal_can_not_show_does_not_stop_the_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            leads, opps = os.path.join(d, "l.csv"), os.path.join(d, "o.csv")
+            with open(leads, "w", encoding="utf-8") as f:
+                f.write("Lead ID,Email,Company,Converted,Create Date,Last Activity\n1,a@acme.com,Acme,0,2026-05-01,2026-12-01\n")
+            with open(opps, "w", encoding="utf-8") as f:
+                f.write("Opportunity ID,Opportunity Name,Account Name,Stage,Amount,Created Date\n1,\u6797,Acme,Proposal,5,2026-06-01\n")
+            got = subprocess.run([sys.executable, fa.__file__, "--leads", leads, "--opps", opps, "--today", "2026-12-18"],
+                                 capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}, timeout=30)
+        self.assertEqual((got.returncode, got.stderr), (0, b""))
+        self.assertIn(b"What to do with this", got.stdout)
 
     def test_fix_lists_written(self):
         leads = [{"id": "l", "email": "l@acme.com", "company": "Acme", "created": "2026-06-01",
