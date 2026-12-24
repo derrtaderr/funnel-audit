@@ -1,3 +1,4 @@
+import csv
 import json
 import os
 import subprocess
@@ -241,6 +242,16 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.approve((self.lead, self.deal), (bo, self.deal))
         self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
+    def test_a_plan_saved_with_semicolons_works(self):
+        self.org.get("Lead", self.lead)["Name"] = 'Lee; "Ann", Dr'
+        rows = self.approve()
+        with open(self.path("plan.csv"), "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.DictWriter(f, list(rows[0]), delimiter=";")
+            w.writeheader()
+            w.writerows(rows)
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.roles())), (0, 1), self.out)
 
     def test_a_spreadsheet_that_rewrites_the_amount_is_fine(self):
         self.add_contact("Ann", "ann@acme.com")

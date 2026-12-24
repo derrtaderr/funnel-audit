@@ -1,3 +1,4 @@
+import csv
 import unittest
 
 import fix_deals as fd
@@ -276,6 +277,31 @@ class ListTests(PlanCase):
         self.assertIn("approv", out)
         self.assertEqual(self.read_csv("plan.csv")[0]["approve"], "yes")
         self.plan_again_is_fine_without_approvals()
+
+    def semicolons(self, name):
+        with open(self.path(name), encoding="utf-8-sig") as f:
+            rows = list(csv.reader(f))
+        with open(self.path(name), "w", newline="", encoding="utf-8-sig") as f:
+            csv.writer(f, delimiter=";").writerows(rows)
+
+    def test_a_list_saved_with_semicolons_or_tabs_works(self):
+        for mark in ";\t":
+            with self.subTest(mark=mark), open(self.path("list.csv"), "w") as f:
+                f.write(f"lead_id{mark}deal_id\n{self.lead}{mark}{self.deal}\n")
+            code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
+            self.assertEqual((code, self.read_csv("plan.csv")[0]["lead_id"]), (0, self.lead), out)
+
+    def test_approvals_in_a_plan_saved_with_semicolons_are_never_overwritten(self):
+        rows = self.plan()
+        self.write_csv("plan.csv", [{**rows[0], "approve": "yes", "lead_name": "Lee, Ann"}])
+        self.semicolons("plan.csv")
+        with open(self.path("plan.csv"), "rb") as f:
+            before = f.read()
+        code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual(code, 1)
+        self.assertIn("approv", out)
+        with open(self.path("plan.csv"), "rb") as f:
+            self.assertEqual(f.read(), before)
 
     def plan_again_is_fine_without_approvals(self):
         rows = self.read_csv("plan.csv")

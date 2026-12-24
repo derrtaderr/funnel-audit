@@ -556,7 +556,9 @@ def read_csv(path, needs, hint):
     """The rows of a CSV file as (line number, row), checked for the columns we need."""
     with open(path, newline="", encoding="utf-8-sig") as f:
         try:
-            reader = csv.DictReader(f)
+            header = f.readline()
+            f.seek(0)
+            reader = csv.DictReader(f, delimiter=max(",;\t", key=header.count))  # Excel uses ; in much of Europe
             missing = [c for c in needs if c not in (reader.fieldnames or [])]
             if missing:
                 raise Problem(f"{path} has no {missing[0]} column. {hint}")
