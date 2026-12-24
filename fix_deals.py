@@ -656,6 +656,9 @@ def plan_row(world, lead_id, deal_id, others):
                    "Converting would make a second contact.")
     said, namesakes = world.namesakes(lead, deal, contact and contact["Id"])
     ask += said
+    on = len(world.people_on(deal_id))
+    check = [f"The deal already has {on} {'person' if on == 1 else 'people'} on it. Check the on_deal column first: if this lead is "
+             "there under another name or email, leave this row blank."] if on and not contact else []
     fills = lead["LeadSource"] if not contact and not deal["LeadSource"] else None
     if contact:
         effects = "Can be undone. The lead itself stays open."
@@ -666,7 +669,7 @@ def plan_row(world, lead_id, deal_id, others):
     return {**base_row(world, lead_id, deal_id), "status": PROPOSED if how in STRONG and not ask else ASK,
             "action": "attach" if contact else "convert", "contact_id": contact and contact["Id"],
             "contact_name": contact and contact["Name"], "matched_by": how,
-            "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
+            "why": " ".join([why] + check + ask), "side_effects": effects, "other_deals": " ".join(others),
             "other_accounts": " ".join(lookalikes), "fills_lead_source": fills,
             "same_name": " ".join(sorted(namesakes)),
             "same_email": " ".join(sorted(c["Id"] for c in world.contacts_with.get(lower(lead["Email"]), ())))}

@@ -205,6 +205,18 @@ class PeopleOnTheDealTests(PlanCase):
         self.org.hide(hidden, self.org.user_id)
         self.assertEqual(self.on_deal(), f"Annie L. (a@gmail.com); bo diaz (no email); Zed Q (zed@acme.com); can't be read ({hidden})")
 
+    def test_a_conversion_says_to_check_the_list_first(self):
+        self.assertNotIn("on_deal", self.plan()[0]["why"])
+        self.attach(self.add_contact("Annie L.", "a@gmail.com"))
+        row, = self.plan()
+        self.assertIn("The deal already has 1 person on it. Check the on_deal column first: if this lead is there under another "
+                      "name or email, leave this row blank.", row["why"])
+        self.assertEqual((row["status"], row["action"]), ("proposed", "convert"))
+        self.attach(self.add_contact("Bo", None))
+        self.assertIn("already has 2 people on it", self.plan()[0]["why"])
+        self.add_contact("Ann Lee", "ann@acme.com")
+        self.assertNotIn("on_deal", self.plan()[0]["why"], "an attach can be undone, and makes no second contact")
+
     def test_someone_with_two_roles_is_listed_once(self):
         bo = self.add_contact("Bo", None)
         self.attach(bo)
