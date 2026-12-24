@@ -467,6 +467,17 @@ class CrashTests(ApplyCase):
         self.apply()
         self.assertEqual((self.code, len(self.roles())), (0, 1))
 
+    def test_no_answer_and_no_way_to_check(self):
+        self.approve()
+        self.fake.drop_next("POST")
+        self.fake.on_write = lambda: self.fake.answer_next("GET", 503, "busy")
+        self.apply()
+        self.assertEqual(self.code, 1)
+        self.assertIn("may or may not have been written", self.out)
+        self.fake.on_write = lambda: None
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1))
+
     def test_a_conversion_with_no_answer(self):
         self.org.tables["Contact"].clear()
         self.approve()

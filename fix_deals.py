@@ -709,7 +709,10 @@ def apply_row(sf, log, user, row, status):
         if not e.unsure:
             log.write(entry, state="not written")
             raise
-        done = landed(sf, log.entries[entry])
+        try:
+            done = landed(sf, log.entries[entry])
+        except Problem as p:
+            raise Problem(f"{e} It may or may not have been written. Run apply again to check.", stop=p.stop) from None
         if not done:
             raise Problem(f"{e} It doesn't show in Salesforce. Run apply again to check and retry.") from None
     log.write(entry, **done)
@@ -719,7 +722,7 @@ def apply_row(sf, log, user, row, status):
             log.write(entry, role_name=roles[0]["Role"], primary=roles[0]["IsPrimary"])
         wrong = read_back(sf, roles, world.deals[live["deal_id"]])
     except Problem as e:
-        wrong = [str(e)]
+        wrong = [str(e).rstrip(".")]
     if wrong:
         return "not verified", f"WRITTEN BUT NOT VERIFIED: {'; '.join(wrong)}."
     log.write(entry, verified=True)
