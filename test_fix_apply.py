@@ -290,6 +290,15 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.roles())), (0, 4), self.out)
 
+    def test_someone_an_earlier_run_added_and_a_new_plan_listed_is_no_change(self):
+        self.add_contact("Bo Ray", "bo@acme.com")
+        pairs = ((self.add_lead("Bo Ray", "bo@acme.com", "Acme"), self.deal), (self.lead, self.deal))
+        self.approve(*pairs)
+        self.apply()
+        self.assertIn("Bo Ray", self.approve(*pairs)[1]["on_deal"])  # Bo's row is skipped now, with a yes in it
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
+
     def test_people_another_plan_put_on_the_deal_are_a_change(self):
         self.add_contact("Bo Ray", "bo@acme.com")
         bo = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
