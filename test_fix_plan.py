@@ -208,5 +208,66 @@ class SideEffectTests(PlanCase):
         self.assertIn("Can be undone", row["side_effects"])
 
 
+class ListTests(PlanCase):
+    def refuse(self, header, *rows):
+        self.write_csv("bad.csv", [dict(zip(header, r)) for r in rows], header)
+        code, out = self.run_cmd("plan", "--from", self.path("bad.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual(code, 1)
+        self.assertEqual(self.fake.hits, 0, "a bad list should be caught before calling Salesforce")
+        return out
+
+    def test_the_same_person_in_both_lists_is_planned_once(self):
+        for name in ("a.csv", "b.csv"):
+            self.write_csv(name, [{"lead_id": self.lead, "deal_id": self.deal}])
+        self.run_cmd("plan", "--from", self.path("a.csv"), self.path("b.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual([r["status"] for r in self.read_csv("plan.csv")], ["proposed"])
+
+    def test_short_ids_from_a_report_work(self):
+        row, = self.plan((self.lead[:15], self.deal[:15]))
+        self.assertEqual((row["lead_id"], row["deal_id"], row["status"]), (self.lead, self.deal, "proposed"))
+
+    def test_hubspot_ids_are_refused_with_the_line(self):
+        out = self.refuse(["lead_id", "deal_id"], [self.lead, self.deal], ["90210", "5551"])
+        self.assertIn("line 3", out)
+        self.assertIn("HubSpot", out)
+
+    def test_the_wrong_list_is_named(self):
+        self.assertIn("lead_id", self.refuse(["deal_id", "deal"], [self.deal, "x"]))
+
+    def test_an_empty_list_makes_an_empty_plan(self):
+        self.write_csv("list.csv", [], ["lead_id", "deal_id"])
+        code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual((code, self.read_csv("plan.csv")), (0, []))
+        self.assertIn("Nobody", out)
+
+    def test_a_missing_file_is_one_plain_line(self):
+        code, out = self.run_cmd("plan", "--from", self.path("nope.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual((code, out.count("\n")), (1, 1))
+        self.assertIn("nope.csv", out)
+
+    def test_approvals_are_never_overwritten(self):
+        self.plan()
+        rows = self.read_csv("plan.csv")
+        rows[0]["approve"] = "yes"
+        self.write_csv("plan.csv", rows)
+        code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
+        self.assertEqual(code, 1)
+        self.assertIn("approv", out)
+        self.assertEqual(self.read_csv("plan.csv")[0]["approve"], "yes")
+        self.plan_again_is_fine_without_approvals()
+
+    def plan_again_is_fine_without_approvals(self):
+        rows = self.read_csv("plan.csv")
+        rows[0]["approve"] = ""
+        self.write_csv("plan.csv", rows)
+        self.plan()
+
+    def test_formulas_in_crm_text_are_made_harmless(self):
+        self.org.get("Lead", self.lead)["Name"] = "=cmd|' /C calc'!A0"
+        self.org.get("Lead", self.lead)["LeadSource"] = "@SUM(A1)"
+        row, = self.plan()
+        self.assertEqual((row["lead_name"], row["fills_lead_source"]), ("'=cmd|' /C calc'!A0", "'@SUM(A1)"))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -449,14 +449,36 @@ def plan_row(world, lead_id, deal_id, others):
             "other_accounts": " ".join(lookalikes), "fills_lead_source": fills}
 
 
+def read_csv(path, needs, hint):
+    """The rows of a CSV file as (line number, row), checked for the columns we need."""
+    with open(path, newline="", encoding="utf-8-sig") as f:
+        reader = csv.DictReader(f)
+        missing = [c for c in needs if c not in (reader.fieldnames or [])]
+        if missing:
+            raise SalesforceError(f"{path} has no {missing[0]} column. {hint}")
+        return [(reader.line_num, row) for row in reader]
+
+
 def read_list(path):
     """The (lead id, deal id) pairs in one of the report's lists."""
-    with open(path, newline="", encoding="utf-8-sig") as f:
-        return [(full_id(r["lead_id"], "Lead"), full_id(r["deal_id"], "Opportunity")) for r in csv.DictReader(f)]
+    pairs = []
+    for line, row in read_csv(path, ["lead_id", "deal_id"], "Use hand_raisers_off_deal.csv or stranded_leads.csv."):
+        pair = full_id(row["lead_id"], "Lead"), full_id(row["deal_id"], "Opportunity")
+        if None in pair:
+            raise SalesforceError(f"{path} line {line}: these aren't Salesforce lead and deal ids. "
+                                  "Lists made from a HubSpot export can't be used here.")
+        pairs.append(pair)
+    return pairs
+
+
+def has_approvals(path):
+    return os.path.exists(path) and any((row.get("approve") or "").strip() for _, row in read_csv(path, [], ""))
 
 
 def cmd_plan(args):
-    pairs = [pair for path in args.lists for pair in read_list(path)]
+    pairs = list(dict.fromkeys(pair for path in args.lists for pair in read_list(path)))
+    if has_approvals(args.out):
+        raise SalesforceError(f"{args.out} already has approvals in it. Use another name, or delete it first.")
     sf = connect()
     me = sf.whoami()
     world = World(sf, pairs)
@@ -467,6 +489,9 @@ def cmd_plan(args):
     write_csv(args.out, COLUMNS, ([me["org"] if c == "org_id" else r.get(c) for c in COLUMNS] for r in rows))
     count = Counter(r["status"] for r in rows)
     print(f"Plan for {clean(me['org_name'])}: " + ", ".join(f"{count[s]} {s}" for s in (PROPOSED, ASK, SKIPPED)) + ".")
+    if not rows:
+        print("Nobody in these lists, so there is nothing to approve.")
+        return 0
     print(f"Open {args.out}, type yes in the approve column of the rows you want, save it, then run apply.")
     return 0
 
@@ -489,7 +514,10 @@ def main(argv=None):
         return args.run(args)
     except SalesforceError as e:
         print(e, file=sys.stderr)
-        return 1
+    except (OSError, csv.Error, UnicodeDecodeError) as e:
+        name = getattr(e, "filename", None)
+        print(clean(f"Couldn't use {name}: {e.strerror}" if name else f"Couldn't read that file: {e}"), file=sys.stderr)
+    return 1
 
 
 if __name__ == "__main__":
