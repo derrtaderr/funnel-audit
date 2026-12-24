@@ -3,6 +3,7 @@ import csv
 import io
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -11,12 +12,13 @@ import unittest
 from unittest import mock
 
 import demo
+import fix_deals
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 
-class DemoTests(unittest.TestCase):
+class DemoCase(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.dir)
@@ -30,6 +32,8 @@ class DemoTests(unittest.TestCase):
         self.assertEqual(code, 0, out.getvalue())
         return out.getvalue()
 
+
+class DemoTests(DemoCase):
     def test_the_reports_numbers_move_by_the_three_rows_approved_and_come_back(self):
         out = self.run_demo()
         self.assertEqual(re.findall(r"on a deal \| (\d) of 7", out), ["1", "4", "3"])
@@ -51,6 +55,33 @@ class DemoTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SF_INSTANCE_URL": "https://real.my.salesforce.com", "SF_ACCESS_TOKEN": "real"}):
             self.run_demo()
             self.assertEqual(os.environ["SF_ACCESS_TOKEN"], "real")
+
+
+class ReadmeTests(DemoCase):
+    """The README is where a stranger starts, so what it shows has to be what happens."""
+
+    def setUp(self):
+        super().setUp()
+        with open(os.path.join(HERE, "README.md"), encoding="utf-8") as f:
+            self.readme = f.read()
+
+    def test_the_demo_output_shown_is_the_demo_output(self):
+        shown = re.search(r"python3 demo\.py\n```.*?```text\n(.*?)```", self.readme, re.S).group(1)
+        real = iter(self.run_demo().splitlines())
+        for line in shown.splitlines():
+            if line and line != "...":
+                self.assertIn(line, real, "not in the demo output, or out of order")
+
+    def test_every_command_shown_is_one_the_script_accepts(self):
+        lines = re.findall(r"^python3 fix_deals\.py (.+)$", self.readme.replace("\\\n", " "), re.M)
+        self.assertEqual({line.split()[0] for line in lines}, {"export", "plan", "apply", "undo"})
+        for line in lines:
+            with self.subTest(line=line):
+                fix_deals.parser().parse_args(shlex.split(line))
+
+    def test_every_option_is_in_the_readme(self):
+        for flag in ("--convert-leads", "--converted-status", "--undo-file"):
+            self.assertIn(flag, self.readme)
 
 
 class PracticeServerTests(unittest.TestCase):

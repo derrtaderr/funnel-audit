@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """fix_deals: attach the people the leak report found to the Salesforce deal they belong on.
 
-Standard library only. Unlike funnel_audit.py, this script connects to Salesforce.
+Standard library only. Unlike funnel_audit.py, this script connects to Salesforce. It reads the address from
+SF_INSTANCE_URL and an access token from SF_ACCESS_TOKEN. Nothing is written until a person types yes in the plan.
+
+    python3 fix_deals.py export --out export/
+    python3 fix_deals.py plan --from fixes/hand_raisers_off_deal.csv fixes/stranded_leads.csv --out plan.csv
+    python3 fix_deals.py apply plan.csv
+    python3 fix_deals.py undo undo.jsonl
 """
 import argparse
 import csv
@@ -846,7 +852,7 @@ def cmd_undo(args):
 
 # --- command line --------------------------------------------------------------------------------------------
 
-def main(argv=None):
+def parser():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="command", required=True)
     c = sub.add_parser("export", help="pull the four CSV files the report reads")
@@ -866,7 +872,11 @@ def main(argv=None):
     c = sub.add_parser("undo", help="take the people apply attached off their deals again")
     c.add_argument("file", metavar="UNDO.jsonl")
     c.set_defaults(run=cmd_undo)
-    args = p.parse_args(argv)
+    return p
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
     try:
         return args.run(args)
     except Problem as e:

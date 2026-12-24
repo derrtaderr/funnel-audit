@@ -2,6 +2,8 @@
 
 See what your lead funnel hides, using your own CRM exports. One Python file, standard library only, nothing leaves your machine, no API key.
 
+The report only reads. If it finds people who asked for a demo and never made it onto the deal, a [second, separate script](#fix-what-it-found-salesforce) can put them there. That one does connect to Salesforce, and it writes only what you approve.
+
 It answers six questions an MQL dashboard can't:
 
 1. **How many people sit on each deal?** A lead funnel counts every one of them as a separate lead and credits the deal to one.
@@ -62,6 +64,127 @@ Options:
 | `--fix-lists FOLDER` | Write the three fix-list CSVs |
 | `--today YYYY-MM-DD` | Pin the date for repeatable runs |
 
+## Fix what it found (Salesforce)
+
+Someone asks for a demo, a rep works the deal, and the person who asked is never attached to it. `fix_deals.py` takes the report's lists and does this:
+
+1. **plan** proposes a deal for each person and says why.
+2. You read the plan in a spreadsheet and type `yes` next to the rows you agree with.
+3. **apply** writes only those rows, then reads each one back.
+4. Run the report again and see the change.
+
+This recovers which leads became revenue. It doesn't win deals.
+
+It is a separate step from the report. `funnel_audit.py` still reads files and sends nothing anywhere. `fix_deals.py` connects to your Salesforce, and only to that.
+
+### See it work without an account
+
+```bash
+python3 demo.py
+```
+
+This runs the real commands against a small stand-in for Salesforce on your own machine, with seven made-up demo requests:
+
+```text
+Hand-raisers on a deal | 1 of 7 (14.3%)
+Hand-raisers left off a live deal at their account | 6
+...
+Plan for Demo Org: 2 proposed, 4 needs a person, 1 skipped.
+...
+[yes] proposed: Ana Ortiz -> Harbor rollout. The lead's email is the email of a contact on this account.
+[yes] proposed: Ben Cole -> Copper routing. The lead's work email matches the account's website.
+...
+[   ] needs a person: Eli Stone -> Ember seats. Only the company name matches.
+...
+Ana Ortiz -> Harbor rollout: attached and verified
+Ben Cole -> Copper routing: converted and verified
+Cleo Hart -> Ridge clinics: converted and verified
+...
+Hand-raisers on a deal | 4 of 7 (57.1%)
+Hand-raisers left off a live deal at their account | 3
+```
+
+The files it makes are in `demo-out/`. To try each command by hand, run `python3 fake_salesforce.py`, paste the two lines it prints into a second terminal, and follow the steps below from "Pull your data".
+
+### Run it on your Salesforce
+
+Try a sandbox first.
+
+**Set the address and a token.** With the [Salesforce CLI](https://developer.salesforce.com/tools/salesforcecli), `sf org display --target-org YOU` shows the instance URL and `sf org auth show-access-token --target-org YOU` shows the token. The token expires after a while; get a new one when the script says so.
+
+```bash
+export SF_INSTANCE_URL=https://yourcompany.my.salesforce.com
+export SF_ACCESS_TOKEN=...
+```
+
+The script never prints or saves the token. Your user needs API access, and edit access to deals and contacts. Converting leads also needs the Convert Leads permission.
+
+**Pull your data and run the report.** This replaces the four manual exports.
+
+```bash
+python3 fix_deals.py export --out export/
+python3 funnel_audit.py --leads export/leads.csv --opps export/opportunities.csv \
+  --roles export/contact_roles.csv --contacts export/contacts.csv \
+  --out before.md --fix-lists fixes/
+```
+
+**Make the plan.** Nothing is written to Salesforce here.
+
+```bash
+python3 fix_deals.py plan --from fixes/hand_raisers_off_deal.csv fixes/stranded_leads.csv --out plan.csv
+```
+
+**Read it and approve.** Open `plan.csv`, type `yes` in the `approve` column of the rows you want, and save it as CSV.
+
+| Status | Meaning |
+|---|---|
+| proposed | The lead's email is already a contact's on the account, or the work email domain belongs to the account |
+| needs a person | Only the company name matches, there is more than one live deal, another account looks the same, or the person is a contact somewhere else. You can still approve it |
+| skipped | Already on a deal, already converted, or the lead or deal is gone or lost. Can't be approved |
+
+The `action` column says what will happen. `attach` puts an existing contact on the deal, and can be undone. `convert` turns the lead into a contact on the deal that already exists, and **can't be undone in Salesforce**. If the deal's lead source is blank, converting fills it from the lead. The `side_effects` column says so on each row.
+
+If a lead and a contact have the same email, the contact is attached and the lead is left as it is, so you don't get the same person twice.
+
+**Apply it.**
+
+```bash
+python3 fix_deals.py apply plan.csv
+python3 fix_deals.py apply plan.csv --convert-leads
+```
+
+The first line attaches contacts and lists the conversions without running them. Add `--convert-leads` when you want those too. Running either again writes nothing new.
+
+**See the change.** Run `export` and the report again, with `--out after.md`, and compare section 6.
+
+**Undo it.**
+
+```bash
+python3 fix_deals.py undo undo.jsonl
+```
+
+This takes off the people it attached. Conversions are listed, not reversed.
+
+| Option for `apply` | What it does |
+|---|---|
+| `--convert-leads` | Also run the approved conversions |
+| `--converted-status NAME` | The lead status to use. Without it, your org's first converted status is used |
+| `--undo-file FILE` | Where to keep the undo record. Without it, `undo.jsonl` next to the plan |
+
+### What it won't do
+
+- Create a deal, or change a deal's owner, stage or amount. It checks those three after each write, and tells you if automation in your org changed one.
+- Write a row whose facts changed since the plan. It says what changed, and you plan again.
+- Use a plan or an undo record from another Salesforce org.
+- Send notification emails for a conversion. Automation in your own org can still send its own.
+- Attach someone who was already converted without the deal. It gives you the contact's id, and you add it by hand.
+
+If it stops halfway, run the same command again. It keeps a record on disk before each write, checks Salesforce for anything unfinished, and doesn't attach anyone twice. If any row fails, the others still run and the exit code is 1.
+
+### Using HubSpot?
+
+The fix step is for Salesforce only. In HubSpot, [a workflow can create the deal](https://knowledge.hubspot.com/workflows/how-can-i-create-deals-with-a-workflow) when a demo meeting is booked, on Professional and Enterprise plans.
+
 ## Reading the result
 
 - **Section 2 or 4 is large:** fix the data before arguing about MQLs. When the first meeting is booked, convert the lead and create the opportunity with that person attached, in a stage that doesn't count as pipeline until the rep qualifies it. The rep then only ever disqualifies and never converts.
@@ -74,12 +197,16 @@ Options:
 - Leads with no activity date can't be checked for stranding. The report counts them so a zero doesn't look like a clean bill of health.
 - Amounts in different currencies are added together as if they were one currency.
 - "Traced to a lead" means a contact on the won deal had the same email as a lead record. It says nothing about which campaign caused the deal.
-- It reads exports, so it's a snapshot. It doesn't write to your CRM.
+- The report reads exports, so it's a snapshot. It doesn't write to your CRM.
+- `fix_deals.py` sees only what your Salesforce user can see. If a contact is hidden from you, it can't warn you about a duplicate.
+- `fix_deals.py` has been tested against the bundled stand-in for Salesforce.
 
 ## Tests
 
 ```bash
-python3 -m unittest -v
+python3 -m unittest
 ```
+
+No network and no key. The tests for the fix step run against `fake_salesforce.py` on your own machine.
 
 Written alongside the derr.ai post *The next MQL is already on your dashboard*. MIT licensed.
