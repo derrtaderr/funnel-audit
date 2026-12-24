@@ -139,6 +139,22 @@ class ConnectionTests(FixCase):
         self.assertEqual(self.fake.hits, 1)
 
 
+class ProxyTests(FixCase):
+    PROXY = {"http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9", "all_proxy": "http://127.0.0.1:9", "no_proxy": ""}
+
+    def test_this_machine_is_never_reached_through_a_proxy(self):
+        self.org.add("Account", Name="A")
+        for url in (self.fake.url, self.fake.url.replace("127.0.0.1", "localhost")):
+            with self.subTest(url=url), mock.patch.dict(os.environ, {**self.PROXY, "SF_INSTANCE_URL": url}):
+                self.assertEqual(len(list(fd.connect().query("SELECT Id FROM Account"))), 1)
+
+    def test_your_real_salesforce_still_uses_it(self):
+        with mock.patch.dict(os.environ, {**self.PROXY, "SF_INSTANCE_URL": "https://x.my.salesforce.com"}):
+            with self.assertRaises(fd.Problem) as c:
+                fd.connect().whoami()
+        self.assertIn("refused", str(c.exception))  # by the proxy on port 9, so nothing left this machine
+
+
 class OddAnswerTests(FixCase):
     """An answer that parses but isn't what was asked for is a plain line, and after a write it proves nothing."""
 

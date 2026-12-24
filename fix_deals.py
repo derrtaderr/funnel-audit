@@ -131,7 +131,8 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Salesforce:
     def __init__(self, url, token):
         self.url, self._token = url, token
-        self._open = urllib.request.build_opener(NoRedirect).open
+        local = urllib.parse.urlsplit(url).hostname in LOCAL
+        self._open = urllib.request.build_opener(NoRedirect, *[urllib.request.ProxyHandler({})] * local).open
 
     def _send(self, method, path, body=None, headers=None):
         req = urllib.request.Request(self.url + path, data=body, method=method, headers=headers or {})
