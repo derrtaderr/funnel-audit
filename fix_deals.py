@@ -9,6 +9,7 @@ import http.client
 import json
 import os
 import re
+import socket
 import sys
 import unicodedata
 import urllib.error
@@ -116,10 +117,10 @@ class Salesforce:
         except urllib.error.HTTPError as e:
             with e:
                 raise self._refusal(e.code, e.read()) from None
-        except TimeoutError:
+        except socket.timeout:  # its own class before Python 3.10
             raise SalesforceError("Salesforce didn't answer in time.", unsure=True) from None
         except (OSError, http.client.HTTPException) as e:
-            if isinstance(getattr(e, "reason", None), TimeoutError):
+            if isinstance(getattr(e, "reason", None), socket.timeout):
                 raise SalesforceError("Salesforce didn't answer in time.", unsure=True) from None
             raise SalesforceError(f"Couldn't reach Salesforce at {self.url}: {getattr(e, 'reason', None) or e}",
                                   unsure=True) from None

@@ -24,6 +24,9 @@ class ExportTests(FixCase):
         return [fa.load(self.path(f"out/{n}.csv"), k) for n, k in
                 (("leads", "leads"), ("opportunities", "opps"), ("contact_roles", "roles"), ("contacts", "contacts"))]
 
+    def contents(self):
+        return {n: self.read_csv(f"out/{n}") for n in os.listdir(self.path("out"))}
+
     def test_the_report_reads_the_export_as_is(self):
         self.fake.page_size = 1
         code, out = self.run_cmd("export", "--out", self.path("out"))
@@ -37,14 +40,14 @@ class ExportTests(FixCase):
 
     def test_a_failed_export_leaves_the_last_good_files_alone(self):
         self.run_cmd("export", "--out", self.path("out"))
-        before = {n: open(self.path(f"out/{n}")).read() for n in os.listdir(self.path("out"))}
+        before = self.contents()
         self.org.add("Lead", Name="Cy")
         self.fake.answer_next("GET", 200, {"records": [], "done": True})
         self.fake.answer_next("GET", 403, [{"errorCode": "REQUEST_LIMIT_EXCEEDED", "message": ""}])
         code, out = self.run_cmd("export", "--out", self.path("out"))
         self.assertEqual(code, 1)
         self.assertIn("request limit", out)
-        self.assertEqual({n: open(self.path(f"out/{n}")).read() for n in os.listdir(self.path("out"))}, before)
+        self.assertEqual(self.contents(), before)
 
     def test_an_empty_org_still_writes_readable_files(self):
         for t in self.org.tables.values():
