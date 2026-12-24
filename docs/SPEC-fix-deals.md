@@ -66,7 +66,7 @@ Personal email domains (gmail.com and others) never count as a domain match. The
 These also go to a person, however strong the match is:
 
 - more than one live deal: one row for each deal, and the person picks one
-- another account shares the company name or the email domain
+- another account shares the company name or the email domain, or holds a contact with the lead's email
 - two contacts on the account have the lead's email
 - a contact with the lead's email sits on a different account, because converting would make a second one
 
@@ -96,8 +96,8 @@ earlier rows cause, such as a colleague's conversion filling the lead source fir
 
 **7. Undo record.** One JSON line is written and forced to disk before each write, and a second one after.
 Only ids, no names or emails. If the program dies between the two, the next `apply` or `undo` looks in
-Salesforce: a contact role on that deal for that contact, created by the same user after the first line was
-written, is ours, and the record is finished. So a rerun never attaches twice.
+Salesforce. The person was not on the deal when the first line was written, so a contact role there now for that
+contact, created by the same user, is ours, and the record is finished. So a rerun never attaches twice.
 
 A write is never retried by itself. If the connection drops during a write, the tool reads the record to see
 whether the write landed.
@@ -131,6 +131,8 @@ characters from the CRM are removed before printing. The token is sent only to t
 
 ## Known limits
 
+- If Salesforce takes a write after it stopped answering, and only after the next run has looked, the person could
+  be attached twice. The script waits 60 seconds for an answer to make this unlikely.
 - Accounts that share a name are found by the longest word in the name, so "DataDog" and "Data Dog" are not
   seen as the same.
 - You see only what your Salesforce user can see. A duplicate contact hidden from you can't be warned about.
