@@ -767,6 +767,11 @@ def apply_row(sf, log, user, row, status):
     changed = changes(row, live)
     if changed:
         raise Problem(f"Changed since the plan: {'; '.join(changed)}. Run plan again.")
+    for e in log.entries.values():  # role_name is recorded the first time a role is seen
+        if e["state"] == "done" and e.get("role") and "role_name" not in e and (e["deal"], e["contact"]) == (
+                live["deal_id"], live["contact_id"]):
+            raise Problem(f"An earlier run added this person (contact role {e['role']}), but it has never shown. Your user may "
+                          f"not be allowed to see it. Check it by hand at {sf.url}/{e['deal']}")
     if live["action"] == "convert" and not status:
         return "waiting", "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
     entry = log.start(action=live["action"], user=user, lead=live["lead_id"], deal=live["deal_id"],

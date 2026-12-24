@@ -127,6 +127,9 @@ and amount are what they were before. If automation in the org changed one of th
 is on the deal more than once, by the same contact or by two contacts with one email, the row says so and a person
 removes the extra one.
 
+If Salesforce confirmed a contact role but it can't be read back, a later run doesn't add it again. It gives the id
+to a person.
+
 Two runs with the same undo file can't run at once: the second is refused. Two runs with different undo files aren't
 locked against each other, and on Windows no two runs are. They could both add one person at the same moment. The
 read-back above is what catches it.

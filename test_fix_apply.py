@@ -397,6 +397,20 @@ class ReadBackTests(ApplyCase):
         self.fake.rest = rest
         self.not_verified("not on the deal")
 
+    def test_a_write_that_never_showed_is_not_made_again(self):
+        self.org.hidden.add("OpportunityContactRole")
+        self.not_verified("not on the deal")
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+        self.assertIn("An earlier run added this person", self.out)
+        self.assertIn(self.roles()[0]["Id"], self.out)
+
+    def test_someone_taken_off_the_deal_later_can_be_added_again(self):
+        self.apply()
+        self.org.tables["OpportunityContactRole"].clear()
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 1), self.out)
+
     def test_another_run_that_added_the_same_person_at_the_same_moment(self):
         ann = self.org.all("Contact")[0]["Id"]
         self.fake.on_write = lambda: self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=ann)
