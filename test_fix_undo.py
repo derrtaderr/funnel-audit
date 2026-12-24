@@ -198,6 +198,19 @@ class DamagedFileTests(UndoCase):
         self.two_people()
         self.damaged(self.whole[1:], left=2)
 
+    def test_junk_among_good_lines(self):
+        # A power cut can leave a run of zero bytes where a line should be.
+        for junk in (b"\0" * 40, b"\xff\xfe", b"call Ann about this", b"[1]"):
+            with self.subTest(junk=junk):
+                if os.path.exists(self.path("undo.jsonl")):
+                    os.unlink(self.path("undo.jsonl"))
+                self.applied()
+                with open(self.path("undo.jsonl"), "ab") as f:
+                    f.write(junk + b"\n")
+                self.undo()
+                self.assertEqual((self.code, self.made()), (1, None), self.out)
+                self.assertIn("1 record in", self.out)
+
     def test_a_value_that_makes_no_sense(self):
         for key, value in (("state", "odd"), ("state", 5), ("user", None), ("user", "x"), ("contact", None), ("contact", 5), ("role", 5),
                            ("role", "x"), ("action", "delete"), ("at", "yesterday"), ("at", "2026-12-24"), ("deal", ["a"]), ("lead", "")):
@@ -246,9 +259,9 @@ class BadFileTests(UndoCase):
         self.assertEqual((self.code, self.fake.writes), (1, []))
 
     def test_a_file_that_is_not_an_undo_record(self):
-        for text in ("lead_id,deal_id\nx,y\n", "[1]\n", '{"id": "a"}\n', '{"a": 1}\n', "null\n", "hello"):
+        for text in ("lead_id,deal_id\nx,y\n", "[1]\n", '{"id": "a"}\n', '{"a": 1}\n', "null\n", "hello", "\xff\xfe"):
             with self.subTest(text=text):
-                with open(self.path("x.jsonl"), "w") as f:
+                with open(self.path("x.jsonl"), "w", encoding="latin-1") as f:
                     f.write(text)
                 self.undo("x.jsonl")
                 self.assertEqual((self.code, self.fake.writes), (1, []))

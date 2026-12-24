@@ -149,8 +149,8 @@ class Salesforce:
         except (OSError, http.client.HTTPException) as e:
             if isinstance(getattr(e, "reason", None), socket.timeout):
                 raise Problem("Salesforce didn't answer in time.", unsure=True) from None
-            raise Problem(f"Couldn't reach Salesforce at {self.url}: {getattr(e, 'reason', None) or e}",
-                                  unsure=True) from None
+            raise Problem(f"Couldn't reach Salesforce at {self.url}: {str(getattr(e, 'reason', None) or e).rstrip('.')}.",
+                          unsure=True) from None
 
     @staticmethod
     def _refusal(status, body):
@@ -641,11 +641,11 @@ class UndoLog:
     def __init__(self, path, org):
         self.path, self.org, self.entries, self.damaged = path, org, {}, 0
         new = not os.path.exists(path)
-        self.f = os.fdopen(os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600), "a+", encoding="utf-8")
+        self.f = os.fdopen(os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600), "a+", encoding="utf-8", errors="replace")
         try:
             self._lock()
             self.f.seek(0)
-            line, cut = "\n", []
+            line, cut, junk = "\n", [], 0
             for line in self.f:
                 text = line.strip("\ufeff\r\n")  # a text editor may have added these
                 try:
@@ -653,16 +653,18 @@ class UndoLog:
                     self.entries.setdefault(e["id"], {}).update(e)
                 except (ValueError, KeyError, TypeError):
                     start = '{"id": "'
-                    if not text.startswith(start) and not start.startswith(text):
-                        raise Problem(f"{path} isn't an undo record made by this tool.") from None
-                    if text:
+                    if text.startswith(start) or text and start.startswith(text):
                         cut.append(text[len(start):].split('"')[0])
+                    else:
+                        junk += bool(text)
+            if junk and not self.entries:
+                raise Problem(f"{path} isn't an undo record made by this tool.")
             if not line.endswith("\n"):
                 self.f.write("\n")
             if any(e.get("org", org) != org for e in self.entries.values()):
                 raise Problem(f"{path} belongs to another Salesforce org. Use --undo-file with a new name.")
             # A crash can cut a line short. If the write it belongs to is still known, the rest is worked out by looking.
-            self.damaged = sum(not c or not any(str(i).startswith(c) for i in self.entries) for c in cut)
+            self.damaged = junk + sum(not c or not any(str(i).startswith(c) for i in self.entries) for c in cut)
             for eid in [i for i, e in self.entries.items() if not sound(e)]:
                 del self.entries[eid]
                 self.damaged += 1
