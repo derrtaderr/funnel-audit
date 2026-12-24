@@ -653,18 +653,18 @@ class UndoLog:
 
 
 def landed(sf, entry):
-    """Whether a write whose answer never came did happen. Returns what to record, or None.
+    """Whether what a write asked for is there now. Returns what to record, or None.
 
-    The person was not on the deal when the record was started, so a contact role by the same user is ours.
+    `found` marks a record finished by looking. The same user may have done it by hand, so undo won't delete it.
     """
     if entry["action"] == "attach":
         for r in sf.query("SELECT Id, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId = " + quote(entry["deal"])
                           + f" AND ContactId = {quote(entry['contact'])} AND CreatedById = {quote(entry['user'])}"):
-            return {"state": "done", "role": r["Id"], "role_name": r["Role"], "primary": r["IsPrimary"]}
+            return {"state": "done", "found": True, "role": r["Id"], "role_name": r["Role"], "primary": r["IsPrimary"]}
     else:
         for r in sf.query(f"SELECT ConvertedContactId FROM Lead WHERE Id = {quote(entry['lead'])}"
                           f" AND ConvertedOpportunityId = {quote(entry['deal'])}"):
-            return {"state": "done", "contact": r["ConvertedContactId"]}
+            return {"state": "done", "found": True, "contact": r["ConvertedContactId"]}
     return None
 
 
@@ -863,6 +863,9 @@ def undo_one(sf, e):
     now = find_role(sf, e["role"])
     if not now:
         return "already gone", "already gone"
+    if e.get("found"):
+        return "left for you", (f"LEFT FOR YOU. Salesforce never confirmed that this tool added contact role {e['role']}, so "
+                                f"someone may have added it by hand. Check it at {sf.url}/{e['deal']}")
     if (now["OpportunityId"], now["ContactId"], now["Role"], now["IsPrimary"]) != (
             e["deal"], e["contact"], e.get("role_name"), e.get("primary", False)):
         raise Problem("The contact role was changed since, so someone may be using it. Left alone.")
@@ -892,7 +895,8 @@ def cmd_undo(args):
             stop = False
             try:
                 kind, words = undo_one(sf, e)
-                log.write(eid, state="undone")
+                if kind != "left for you":
+                    log.write(eid, state="undone")
             except Problem as p:
                 kind, words, stop = "not done", f"NOT DONE. {p}", p.stop
             count[kind] += 1
@@ -902,10 +906,10 @@ def cmd_undo(args):
     finally:
         log.close()
     if count:
-        print(", ".join(f"{count[k]} {k}" for k in ("removed", "already gone", "not done")) + ".")
+        print(", ".join(f"{count[k]} {k}" for k in ("removed", "already gone", "left for you", "not done")) + ".")
     elif not unknown:
         print("Nothing left to undo.")
-    return 1 if count["not done"] or unknown else 0
+    return 1 if count["not done"] or count["left for you"] or unknown else 0
 
 
 # --- command line --------------------------------------------------------------------------------------------

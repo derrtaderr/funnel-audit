@@ -163,7 +163,7 @@ The first line attaches contacts and lists the conversions without running them.
 python3 fix_deals.py undo undo.jsonl
 ```
 
-This takes off the people it attached. Conversions are listed, not reversed.
+This takes off the people it attached. Conversions are listed, not reversed. It removes only contact roles that Salesforce confirmed this tool created, and only if nobody has given them a role name or made them primary since. If the answer to a write got lost, someone may have added that person by hand, so the row says `LEFT FOR YOU` with a link to the deal, and you decide.
 
 | Option for `apply` | What it does |
 |---|---|

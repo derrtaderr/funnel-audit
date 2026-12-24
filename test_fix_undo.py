@@ -77,7 +77,7 @@ class UndoTests(UndoCase):
         self.assertTrue(self.org.get("Lead", bo)["IsConverted"])
         self.assertEqual((self.code, self.made()), (0, None))
 
-    def test_after_a_crash_the_unfinished_write_is_undone_too(self):
+    def die_before_the_record_is_finished(self):
         self.approve()
         real = fd.UndoLog.write
 
@@ -87,8 +87,42 @@ class UndoTests(UndoCase):
             return real(log, eid, **fields)
         with mock.patch.object(fd.UndoLog, "write", write), self.assertRaises(Crash):
             self.apply()
+
+    def left_for_a_person(self):
         self.undo()
-        self.assertEqual((self.code, [r["Id"] for r in self.roles()]), (0, [self.theirs]), self.out)
+        self.assertEqual((self.code, self.fake.writes), (1, []), self.out)
+        for words in ("LEFT FOR YOU", self.made()["Id"], f"{self.fake.url}/{self.deal}", "1 left for you"):
+            self.assertIn(words, self.out)
+
+    def test_a_role_salesforce_never_confirmed_is_left_for_a_person(self):
+        self.die_before_the_record_is_finished()
+        self.left_for_a_person()
+        self.left_for_a_person()  # it stays on the list until someone deals with it
+        del self.org.tables["OpportunityContactRole"][self.made()["Id"]]
+        self.undo()
+        self.assertEqual(self.code, 0, self.out)
+        self.assertIn("already gone", self.out)
+
+    def test_a_role_added_by_hand_after_a_lost_write_is_never_deleted(self):
+        self.approve()
+        self.fake.answer_next("POST", 503, "busy")  # nothing was written
+        self.apply()
+        self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=self.ann)  # the same user, by hand
+        self.left_for_a_person()
+
+    def test_nor_after_another_apply_has_counted_it_as_done(self):
+        self.approve()
+        self.fake.answer_next("POST", 503, "busy")
+        self.apply()
+        self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=self.ann, Role="Economic Buyer", IsPrimary=True)
+        self.assertIn("already done", self.apply())
+        self.left_for_a_person()
+
+    def test_a_dropped_answer_leaves_the_role_for_a_person_too(self):
+        self.approve()
+        self.fake.drop_next("POST")
+        self.apply()
+        self.left_for_a_person()
 
     def test_one_failure_does_not_stop_the_rest_and_can_be_tried_again(self):
         bo = self.add_contact("Bo", "bo@acme.com")

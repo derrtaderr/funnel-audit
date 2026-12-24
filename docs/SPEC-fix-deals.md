@@ -96,9 +96,10 @@ the conversion would now fill a lead source the plan didn't mention. It names wh
 earlier rows cause, such as a colleague's conversion filling the lead source first, don't count.
 
 **7. Undo record.** One JSON line is written and forced to disk before each write, and a second one after.
-Only ids, no names or emails. If the program dies between the two, the next `apply` or `undo` looks in
-Salesforce. The person was not on the deal when the first line was written, so a contact role there now for that
-contact, created by the same user, is ours, and the record is finished. So a rerun never attaches twice.
+Only ids, no names or emails. If the program dies between the two, the next `apply` or `undo` looks in Salesforce
+for a contact role on that deal, for that contact, by the same user. If there is one, the record is finished and
+marked `found`: the person is on the deal, so nothing is written again. But the token belongs to a person, who could
+have added the role by hand, so `found` is not proof that the tool made it.
 
 A write is never retried by itself. When a write gets no clear answer, the tool looks for the change in Salesforce.
 "No clear answer" is a dropped connection, a timeout, any 5xx, an answer that can't be read, or any SOAP fault
@@ -110,8 +111,9 @@ the tool has looked. Writing a second row for the same person then could put the
 looks again. It writes nothing until it finds the change or 10 minutes have passed since the write was sent.
 Salesforce ends any transaction by then.
 
-**8. Undo.** Deletes a contact role only if it is still the same deal, contact, role and primary flag as when
-it was made. If someone has given it a role since, it is in use and is left alone. Conversions are listed as
+**8. Undo.** Deletes a contact role only if Salesforce confirmed creating it by answering with its id, and it is
+still the same deal, contact, role and primary flag as when it was made. A role marked `found` is listed with its id
+and a link to the deal, and left for a person. If someone has given it a role since, it is in use and is left alone. Conversions are listed as
 not undoable.
 
 **9. Checking the write.** "Verified" means the person was read back on the deal, and the deal's owner, stage
