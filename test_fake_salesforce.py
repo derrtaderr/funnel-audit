@@ -218,6 +218,12 @@ class AwkwardMomentTests(FakeCase):
         self.org.hidden.add("OpportunityContactRole")
         self.assertEqual(self.soql("SELECT Id FROM OpportunityContactRole")[1]["records"], [])
 
+    def test_the_contact_on_a_role_comes_back_empty_when_it_is_hidden(self):
+        role = self.org.add("OpportunityContactRole", **self.body)
+        self.org.hide(self.body["ContactId"], self.org.user_id)
+        row, = self.soql("SELECT Id, ContactId, Contact.Name, Contact.Email FROM OpportunityContactRole")[1]["records"]
+        self.assertEqual((row["Id"], row["ContactId"], row["Contact"]), (role, self.body["ContactId"], None))
+
     def test_one_user_can_be_kept_from_seeing_one_deal_or_one_lead(self):
         self.org.add("OpportunityContactRole", **self.body)
         lead = self.org.add("Lead", Name="Bo", Email="bo@acme.com", Company="Acme")

@@ -198,9 +198,14 @@ class Query:
     def value(self, row, field):
         if "." in field:
             parent, name = field.split(".", 1)
-            up = self.org.get(parent, row[PARENTS[self.kind][parent]])
+            up = self.up(row, parent)
             return up and up[name]
         return row[field]
+
+    def up(self, row, parent):
+        """The record a row points to, or None if there is none or this user can't see it."""
+        found = self.org.get(parent, row[PARENTS[self.kind][parent]])
+        return found if found and self.org.sees(parent, found) else None
 
     def either(self):
         parts = [self.both()]
@@ -260,7 +265,7 @@ class Query:
         for f in self.fields:
             if "." in f:
                 parent, name = f.split(".", 1)
-                if row[PARENTS[self.kind][parent]] is None:
+                if self.up(row, parent) is None:
                     out[parent] = None
                 else:
                     out.setdefault(parent, {"attributes": {"type": parent}})[name] = self.value(row, f)
