@@ -790,7 +790,7 @@ def no_telling(sf, entry):
         return unreadable(sf, "Lead", entry["lead"])
     why = unreadable(sf, "Opportunity", entry["deal"])
     if not why and not any(sf.query("SELECT Id FROM OpportunityContactRole LIMIT 1")):
-        why = "You can't see any contact roles, so there is no telling."
+        why = "You can't see any contact roles, or your org has none yet, so there is no telling."
     return why
 
 

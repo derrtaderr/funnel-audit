@@ -808,7 +808,7 @@ class UnknownWriteTests(ApplyCase):
         before = self.log()
         self.apply()
         self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before))
-        self.assertIn("can't see any contact roles", self.out)
+        self.assertIn("can't see any contact roles, or your org has none yet", self.out)
         self.org.hidden.clear()
         self.apply()
         self.assertEqual(len([r for r in self.roles() if r["ContactId"] == self.ann]), 1)
