@@ -203,6 +203,7 @@ class WriteTests(FixCase):
         self.assertEqual(len(self.org.all("Opportunity")), 1)
         sent = self.fake.writes[0][2]
         self.assertIn("<sendNotificationEmail>false</sendNotificationEmail>", sent)
+        self.assertIn("<overwriteLeadSource>false</overwriteLeadSource>", sent)
         self.assertNotIn("ownerId", sent)
 
     def test_a_status_name_can_not_break_the_xml(self):

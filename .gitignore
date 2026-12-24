@@ -7,3 +7,5 @@ plan.csv
 export/
 fixes/
 *.part
+before.md
+after.md

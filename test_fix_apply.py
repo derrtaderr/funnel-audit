@@ -295,6 +295,19 @@ class UndoRecordTests(ApplyCase):
         self.assertEqual([(e["state"], e["role"]) for e in self.log()[1:2]], [("done", self.roles()[0]["Id"])])
         self.assertTrue(self.log()[-1]["verified"])
 
+    def test_the_record_is_forced_to_disk_before_salesforce_is_asked(self):
+        order, real = [], os.fsync
+        self.fake.on_write = lambda: order.append("write")
+
+        def fsync(fd):
+            order.append("disk")
+            real(fd)
+        self.approve()
+        with mock.patch.object(os, "fsync", fsync):
+            self.apply()
+        self.assertEqual(order[order.index("write") - 1], "disk")
+        self.assertEqual(order[order.index("write") + 1], "disk")
+
     def test_it_holds_ids_only_and_only_you_can_read_it(self):
         self.approve()
         self.apply()
@@ -447,6 +460,14 @@ class CrashTests(ApplyCase):
         self.apply("--convert-leads")
         self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1))
         self.assertEqual(list(self.last_state().values()), ["done"])
+
+    def test_a_lead_someone_converted_elsewhere_after_a_crash_is_not_claimed(self):
+        self.org.tables["Contact"].clear()
+        self.approve()
+        self.die_in(fd.Salesforce, "convert", "--convert-leads")
+        self.org.get("Lead", self.lead).update(IsConverted=True, ConvertedOpportunityId=self.org.new_id("Opportunity"))
+        self.apply("--convert-leads")
+        self.assertEqual((self.fake.writes, list(self.last_state().values())), ([], ["not written"]))
 
     def test_a_line_cut_short_by_the_crash(self):
         self.approve()
