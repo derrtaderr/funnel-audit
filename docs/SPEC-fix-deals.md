@@ -164,6 +164,9 @@ characters from the CRM are removed before printing. The token is sent only to t
 ## Known limits
 
 - A write that got no answer and finishes more than 10 minutes later could put the person on the deal twice.
+- A cell the spreadsheet rewrote, such as a deal named "Mar 2026" turned into a date, is refused as a change. Accepting it
+  by an id or a checksum would also accept a sheet where one column was sorted without the others, and then the name the
+  person approved is not the deal that gets written.
 - Accounts that share a name are found by the longest word in the name, so "DataDog" and "Data Dog" are not
   seen as the same.
 - You see only what your Salesforce user can see. A duplicate contact hidden from you can't be warned about.

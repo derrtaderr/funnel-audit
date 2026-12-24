@@ -136,6 +136,8 @@ python3 fix_deals.py plan --from fixes/hand_raisers_off_deal.csv fixes/stranded_
 
 **Read it and approve.** Open `plan.csv`, type `yes` in the `approve` column of the rows you want, and save it as CSV.
 
+A spreadsheet can turn a deal name like "Mar 2026" into a date as soon as it opens the file. `apply` then refuses the row, because the name no longer matches Salesforce, and planning again doesn't help. Set that column to text and type the name in again, or type the `yes` in a text editor instead of a spreadsheet.
+
 | Status | Meaning |
 |---|---|
 | proposed | The lead's email is already a contact's on the account, or the email domain is the account's website |

@@ -244,6 +244,16 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.apply("--convert-leads")
         self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
 
+    def test_a_deal_name_the_spreadsheet_turned_into_a_date_can_be_typed_back(self):
+        self.org.get("Opportunity", self.deal)["Name"] = "Mar 2026"
+        self.add_contact("Ann", "ann@acme.com")
+        rows = self.approve()
+        self.write_csv("plan.csv", [{**rows[0], "deal_name": "Mar-26"}])
+        self.refused("deal name was 'Mar-26', now 'Mar 2026'")
+        self.write_csv("plan.csv", [{**rows[0], "deal_name": "Mar 2026"}])
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+
     def test_blank_rows_from_a_spreadsheet_are_skipped(self):
         self.add_contact("Ann", "ann@acme.com")
         self.approve()
