@@ -1126,7 +1126,7 @@ def cmd_undo(args):
     try:
         unknown = log.settle(sf, me["user"])
         made = [(i, e) for i, e in log.entries.items() if e["state"] == "done"]
-        count = Counter()
+        count, unsaved = Counter(), False
         for eid, e in made:
             if e["action"] == "convert":
                 print(f"lead {e['lead']}: converted to contact {e['contact']} on deal {e['deal']}. This can't be undone.")
@@ -1134,10 +1134,14 @@ def cmd_undo(args):
             stop = False
             try:
                 kind, words = undo_one(sf, e)
-                if kind != "left for you":
-                    log.write(eid, state="undone")
             except Problem as p:
                 kind, words, stop = "not done", f"NOT DONE. {p}", p.stop
+            if kind in ("removed", "already gone"):
+                try:
+                    log.write(eid, state="undone")
+                except Problem as p:
+                    words, stop = f"{words.capitalize()}, but that couldn't be saved. Run undo again. {p}", True
+                    unsaved = True
             count[kind] += 1
             print(f"contact {e['contact']} on deal {e['deal']}: {words}")
             if stop:
@@ -1150,7 +1154,7 @@ def cmd_undo(args):
         print(f"{args.file} has no writes in it, so there is nothing to undo.")
     elif not unknown and not log.damaged:
         print("Nothing left to undo.")
-    return 1 if count["not done"] or count["left for you"] or unknown or log.damaged else 0
+    return 1 if count["not done"] or count["left for you"] or unsaved or unknown or log.damaged else 0
 
 
 # --- command line --------------------------------------------------------------------------------------------

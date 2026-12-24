@@ -1,3 +1,4 @@
+import errno
 import json
 import os
 import unittest
@@ -162,6 +163,28 @@ class UndoTests(UndoCase):
         self.assertEqual((self.code, len(self.roles())), (0, 2))
         self.undo()
         self.assertEqual((self.code, len(self.roles())), (0, 1))
+
+
+class DiskTests(UndoCase):
+    def test_a_removal_that_could_not_be_saved_is_called_that(self):
+        self.applied()
+        with mock.patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.undo()
+        self.assertEqual((self.code, self.made()), (1, None))
+        self.assertNotIn("NOT DONE", self.out)
+        self.assertIn("Removed, but that couldn't be saved. Run undo again.", self.out)
+        self.assertIn("No space left", self.out)
+        self.assertIn("1 removed", self.out)
+        self.undo()
+        self.assertEqual(self.code, 0, self.out)
+
+    def test_one_that_was_already_gone_is_not_called_removed(self):
+        self.applied()
+        del self.org.tables["OpportunityContactRole"][self.made()["Id"]]
+        with mock.patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.undo()
+        self.assertEqual(self.code, 1)
+        self.assertIn("Already gone, but that couldn't be saved. Run undo again.", self.out)
 
 
 class CanNotSeeTests(UndoCase):
