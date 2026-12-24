@@ -95,7 +95,7 @@ def full_id(value, kind):
 
     Reports export 15-character ids. The last three characters are a check on the first 15.
     """
-    v = (value or "").strip()
+    v = str(value or "").strip()
     if not re.fullmatch(r"[A-Za-z0-9]{15}(?:[A-Z0-5]{3})?", v) or not v.startswith(PREFIX[kind]):
         return None
     check = ""
@@ -166,7 +166,7 @@ class Salesforce:
             problem = explain(first["errorCode"], first.get("message") or "", first.get("fields") or ())
             problem.unsure = status >= 500 or status == 408
             return problem
-        except (ValueError, LookupError, TypeError):
+        except (ValueError, LookupError, TypeError, AttributeError):
             return Problem(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=True)
 
     def soap(self, action, inner=""):
@@ -183,14 +183,15 @@ class Salesforce:
 
     def whoami(self):
         r = self.soap("getUserInfo")
-        return {"org": full_id(r.findtext("organizationId"), "Organization"), "org_name": r.findtext("organizationName") or "",
-                "user": full_id(r.findtext("userId"), "User")}
+        return {"org": new_id(r.findtext("organizationId"), "Organization"), "org_name": r.findtext("organizationName") or "",
+                "user": new_id(r.findtext("userId"), "User")}
 
     def attach(self, deal, contact):
         """Put a contact on a deal. Returns the new contact role's id."""
         body = json.dumps({"OpportunityId": deal, "ContactId": contact}).encode()
-        return parsed(self._send("POST", f"/services/data/v{API}/sobjects/OpportunityContactRole", body,
-                                 {"Content-Type": "application/json"}))["id"]
+        made = parsed(self._send("POST", f"/services/data/v{API}/sobjects/OpportunityContactRole", body,
+                                 {"Content-Type": "application/json"}))
+        return new_id(made.get("id"), "OpportunityContactRole")
 
     def detach(self, role):
         """Delete a contact role. The contact, the deal and the lead stay."""
@@ -206,16 +207,22 @@ class Salesforce:
         inner = "".join(f"<{k}>{escape(v)}</{k}>" for k, v in fields.items())
         r = self.soap("convertLead", f"<leadConverts>{inner}</leadConverts>")
         if r.findtext("success") != "true":
-            raise explain(r.findtext("errors/statusCode") or "UNKNOWN", r.findtext("errors/message") or "",
-                          [f.text or "" for f in r.findall("errors/fields")])
-        return r.findtext("contactId")
+            code = r.findtext("errors/statusCode")
+            problem = explain(code or "UNKNOWN", r.findtext("errors/message") or "",
+                              [f.text or "" for f in r.findall("errors/fields")])
+            problem.unsure = r.findtext("success") != "false" or code in (None, "UNKNOWN_EXCEPTION", "SERVER_UNAVAILABLE")
+            raise problem
+        return new_id(r.findtext("contactId"), "Contact")
 
     def query(self, soql):
         """Every row of a query, across all its pages."""
         path = f"/services/data/v{API}/query?" + urllib.parse.urlencode({"q": soql})
         while path:
             page = parsed(self._send("GET", path))
-            yield from page["records"]
+            rows = page.get("records")
+            if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
+                raise not_an_answer()
+            yield from rows
             path = page.get("nextRecordsUrl")
 
     def find(self, kind, fields, field, values, like=False):
@@ -226,15 +233,29 @@ class Salesforce:
             where = (" OR ".join(f"{field} LIKE {quote_like(v)}" for v in part) if like
                      else f"{field} IN ({', '.join(map(quote, part))})")
             for r in self.query(f"SELECT Id, {', '.join(fields)} FROM {kind} WHERE {where}"):
+                if "Id" not in r:
+                    raise not_an_answer()
                 rows[r["Id"]] = r
         return list(rows.values())
 
 
 def parsed(body):
+    """The JSON object in an answer."""
     try:
-        return json.loads(body)
+        answer = json.loads(body)
     except ValueError:
-        raise not_an_answer() from None
+        answer = None
+    if not isinstance(answer, dict):
+        raise not_an_answer()
+    return answer
+
+
+def new_id(value, kind):
+    """An id Salesforce just gave us. Anything else is no answer, so after a write we have to look."""
+    found = full_id(value, kind)
+    if not found:
+        raise not_an_answer()
+    return found
 
 
 def not_an_answer():

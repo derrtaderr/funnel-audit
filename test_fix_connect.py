@@ -2,6 +2,7 @@ import os
 import unittest
 from unittest import mock
 
+import fake_salesforce as fs
 import fix_deals as fd
 from fix_case import FixCase
 
@@ -122,6 +123,42 @@ class ConnectionTests(FixCase):
         self.fake.answer_next("GET", 302, "", {"Location": self.fake.url + "/elsewhere"})
         self.assertIn("SF_INSTANCE_URL", self.query())
         self.assertEqual(self.fake.hits, 1)
+
+
+class OddAnswerTests(FixCase):
+    """An answer that parses but isn't what was asked for is a plain line, and after a write it proves nothing."""
+
+    def refused(self, call, *args):
+        with self.assertRaises(fd.Problem) as c:
+            call(*args)
+        self.assertTrue(c.exception.unsure)
+        return str(c.exception)
+
+    def soap(self, inner, action="convertLead"):
+        return fs.envelope(f"{action}Response", inner)
+
+    def test_a_query(self):
+        for body in ([], {}, "null", {"records": None}, {"records": [1]}, {"records": [{"Name": "no id"}]}, '"text"'):
+            with self.subTest(body=body):
+                self.fake.answer_next("GET", 200, body)
+                self.refused(fd.connect().find, "Account", ["Name"], "Name", ["x"])
+
+    def test_a_new_contact_role(self):
+        for body in ({"success": True}, [], "null", {"id": None}, {"id": 5}, {"id": "003000001000001AAA"}):
+            with self.subTest(body=body):
+                self.fake.answer_next("POST", 201, body)
+                self.refused(fd.connect().attach, "006000001000001AAA", "003000001000001AAA")
+
+    def test_a_conversion(self):
+        for inner in ("<success>true</success>", "<success>true</success><contactId/>", "<contactId>003000001000001AAA</contactId>",
+                      "<success>false</success><errors><statusCode>UNKNOWN_EXCEPTION</statusCode></errors>", ""):
+            with self.subTest(inner=inner):
+                self.fake.answer_next("convertLead", 200, self.soap(inner))
+                self.refused(fd.connect().convert, "00Q000001000001AAA", "001000001000001AAA", "006000001000001AAA", "Qualified")
+
+    def test_who_the_token_belongs_to(self):
+        self.fake.answer_next("SOAP", 200, self.soap("<userId>x</userId>", "getUserInfo"))
+        self.refused(fd.connect().whoami)
 
 
 class IdTests(unittest.TestCase):
