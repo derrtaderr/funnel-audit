@@ -439,3 +439,62 @@ class FakeSalesforce:
         if not out["done"]:
             out["nextRecordsUrl"] = f"{API}/query/{key}-{end}"
         return out
+
+
+# --- a made-up company to practise on ------------------------------------------------------------------------
+
+def demo_org():
+    """Seven demo requests. One is on its deal already; the other six show each thing the plan can say."""
+    org = Org()
+
+    def account(name, site):
+        return org.add("Account", Name=name, Website=site)
+
+    def deal(name, acct, stage, amount, **kw):
+        return org.add("Opportunity", Name=name, AccountId=acct, StageName=stage, Amount=float(amount), OwnerId=org.user_id,
+                       CreatedDate="2026-10-05T09:00:00.000+0000", **kw)
+
+    def request(name, email, company, **kw):
+        return org.add("Lead", Name=name, Email=email, Company=company, LeadSource="Demo Request",
+                       CreatedDate="2026-09-14T09:00:00.000+0000", LastActivityDate="2026-12-01", **kw)
+
+    def person(name, email, acct):
+        return org.add("Contact", Name=name, Email=email, AccountId=acct)
+
+    # Already a contact at the company: attach.
+    harbor = account("Harbor Analytics", "https://harboranalytics.example")
+    deal("Harbor rollout", harbor, "Proposal", 48000)
+    person("Ana Ortiz", "ana@harboranalytics.example", harbor)
+    request("Ana Ortiz", "ana@harboranalytics.example", "Harbor Analytics")
+    # Work email on the company's domain, never converted: convert into the won deal.
+    copper = account("Copper Logistics", "www.copperlogistics.example")
+    deal("Copper routing", copper, "Closed Won", 36000, IsClosed=True, IsWon=True)
+    request("Ben Cole", "ben@copperlogistics.example", "Copper Logistics")
+    # Two live deals at one company.
+    ridge = account("Ridge Health", "ridgehealth.example")
+    deal("Ridge clinics", ridge, "Negotiation", 90000)
+    deal("Ridge billing", ridge, "Discovery", 18000)
+    request("Cleo Hart", "cleo@ridgehealth.example", "Ridge Health")
+    # Two companies with one name.
+    atlas = account("Atlas Labs", "atlaslabs.example")
+    account("Atlas Labs Inc", "atlas-labs.example")
+    deal("Atlas pilot", atlas, "Proposal", 24000)
+    request("Dev Rao", "dev@atlaslabs.example", "Atlas Labs")
+    # A personal address, so only the company name matches.
+    ember = account("Ember Software", "embersoftware.example")
+    deal("Ember seats", ember, "Proposal", 60000)
+    request("Eli Stone", "eli.stone@gmail.com", "Ember Software")
+    # Nothing to fix: converted onto its deal.
+    falcon = account("Falcon Systems", "falconsystems.example")
+    falcon_deal = deal("Falcon renewal", falcon, "Proposal", 30000)
+    fay = person("Fay Wu", "fay@falconsystems.example", falcon)
+    org.add("OpportunityContactRole", OpportunityId=falcon_deal, ContactId=fay)
+    request("Fay Wu", "fay@falconsystems.example", "Falcon Systems", IsConverted=True, ConvertedAccountId=falcon,
+            ConvertedContactId=fay, ConvertedOpportunityId=falcon_deal)
+    # Converted without the deal.
+    tidal = account("Tidal Partners", "tidalpartners.example")
+    deal("Tidal expansion", tidal, "Discovery", 15000)
+    gus = person("Gus Lind", "gus@tidalpartners.example", tidal)
+    request("Gus Lind", "gus@tidalpartners.example", "Tidal Partners", IsConverted=True, ConvertedAccountId=tidal,
+            ConvertedContactId=gus)
+    return org
