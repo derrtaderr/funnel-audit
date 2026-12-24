@@ -70,6 +70,8 @@ These also go to a person, however strong the match is:
 
 - more than one live deal: one row for each deal, and the person picks one
 - another account shares the company name or the email domain, or holds a contact with the lead's email
+- the contact with the lead's email has another name (compared as below). An address like info@ is shared, so the
+  email alone doesn't say who the lead is. The reason names the contact the row would attach
 - two contacts on the account have the lead's email
 - a contact with the lead's email sits on a different account, because converting would make a second one
 - a contact on the account, or on any role of the deal, has the lead's name (ignoring case, accents, spacing and

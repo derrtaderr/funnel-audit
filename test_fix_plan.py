@@ -189,6 +189,32 @@ class NeedsAPersonTests(PlanCase):
         self.assertEqual(self.asks("2 contacts")[0]["contact_id"], old)
 
 
+class SharedEmailTests(PlanCase):
+    """An address like info@ belongs to a contact, who need not be the person behind the lead."""
+
+    def setUp(self):
+        super().setUp()
+        self.org.get("Lead", self.lead)["Email"] = "info@acme.com"
+
+    def test_the_contact_has_another_name(self):
+        for name in ("Bo Diaz", "Annie Lee", "Ann", "-"):
+            with self.subTest(name=name):
+                self.org.tables["Contact"].clear()
+                contact = self.add_contact(name, "info@acme.com")
+                row, = self.plan()
+                self.assertEqual((row["status"], row["action"], row["contact_id"]), ("needs a person", "attach", contact))
+                self.assertIn(f"That contact is {name} ({contact}), not Ann Lee. Approving puts {name} on the deal", row["why"])
+
+    def test_the_same_name_typed_differently_is_no_reason(self):
+        self.add_contact("ANN  L\u00e9e", "info@acme.com")
+        self.assertEqual(self.plan()[0]["status"], "proposed")
+
+    def test_a_lead_with_no_readable_name_is_not_the_same_person(self):
+        self.org.get("Lead", self.lead)["Name"] = "?"
+        self.add_contact("-", "info@acme.com")
+        self.assertEqual(self.plan()[0]["status"], "needs a person")
+
+
 class SamePersonOtherEmailTests(PlanCase):
     """People are matched by email. Someone with the same name may be the same person, so a human looks."""
 

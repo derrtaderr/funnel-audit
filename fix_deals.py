@@ -475,7 +475,7 @@ class World:
         said, ids = [], []
         for contact, (name, email) in people.items():
             on = on_deal.get(contact, [])
-            same = name_key(name) and name_key(name) == name_key(lead["Name"])
+            same = same_name(name, lead["Name"])
             if contact == own:
                 continue
             if on and not name and not email:
@@ -544,6 +544,11 @@ NO_ACCENT = str.maketrans({"\u00f8": "o", "\u0142": "l", "\u0111": "d", "\u0131"
 def name_key(name):
     """A person's name to compare, however it was typed."""
     return re.sub(r"[\W_]+", "", plain(name))
+
+
+def same_name(a, b):
+    """Whether two people have the same name, however it was typed. A name with nothing in it to compare is nobody's."""
+    return bool(name_key(a)) and name_key(a) == name_key(b)
 
 
 def share_last_name(a, b):
@@ -621,6 +626,9 @@ def plan_row(world, lead_id, deal_id, others):
     if lookalikes:
         ask.append(f"Another account shares this company name or email ({', '.join(lookalikes)}). "
                    "Check this is the right one.")
+    if contact and not same_name(contact["Name"], lead["Name"]):
+        ask.append(f"That contact is {contact['Name']} ({contact['Id']}), not {lead['Name']}. Approving puts {contact['Name']} "
+                   "on the deal. If they are two people sharing an address, leave this row blank.")
     if len(same) > 1:
         ask.append(f"{len(same)} contacts on this account have this email. This row uses the oldest.")
     elsewhere = [c["Id"] for c in world.contacts_with.get(lower(lead["Email"]), ()) if c["AccountId"] != deal["AccountId"]]
