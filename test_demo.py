@@ -87,6 +87,13 @@ class SuccessMeasureTests(PlanCase):
     def test_converting_one(self):
         self.lowers_section_4_only("convert")
 
+    def test_the_first_person_on_a_deal_can_reveal_a_colleague_left_off_it(self):
+        self.org.get("Lead", self.lead).update(Company="Acme Inc", LastActivityDate="2026-12-01")
+        self.add_lead("Bo Ray", "bo@acme.com", "Acme Holdings", LastActivityDate="2026-12-01")
+        self.assertEqual(self.numbers(), (1, 0))
+        self.attach(self.add_contact("Ann Lee", "ann@acme.com"))
+        self.assertEqual(self.numbers(), (1, 1))  # Ann is on the deal, and now Bo is known to be left off it
+
     def test_attaching_one(self):
         self.add_contact("Ann Lee", "ann@acme.com")
         self.lowers_section_4_only("attach")

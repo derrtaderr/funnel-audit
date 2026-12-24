@@ -42,12 +42,15 @@ grep -c '"found": true' undo.jsonl
 
 ## The number it is meant to move
 
-Section 6 of the report: hand-raisers on a deal, and hand-raisers left off a live deal, before and after. It should
-move by the demo requests put on a deal, and only by those.
+Section 6 of the report, before and after. Hand-raisers on a deal should rise by the demo requests put on a deal,
+and only by those.
+
+Hand-raisers left off a live deal should fall, but it can fall by less. The first person on a deal tells the report
+that company's email domain, and it can then find a colleague who was left off too. The same goes for section 4.
 
 It should not be compared with all the people put on a deal. `stranded_leads.csv` also holds leads that never asked
 for a demo, such as webinar leads, and section 6 doesn't count them. Putting one of those on a deal lowers section 4
-(stranded leads) by one.
+(stranded leads) instead.
 
 It is a measure of what marketing can see, not of deals won.
 
