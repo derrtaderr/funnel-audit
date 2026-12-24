@@ -31,6 +31,7 @@ class PlanCase(FixCase):
         """Plan these (lead, deal) pairs and return the plan's rows."""
         pairs = pairs or [(self.lead, self.deal)]
         self.write_csv("list.csv", [{"lead_id": a, "deal_id": b} for a, b in pairs])
+        self.fake.writes.clear()
         code, self.out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path("plan.csv"))
         self.assertEqual(code, 0, self.out)
         self.assertEqual(self.fake.writes, [], "plan must never write")

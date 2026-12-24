@@ -522,5 +522,44 @@ class CrashTests(ApplyCase):
         self.assertIn("Run the same command again", self.out)
 
 
+def rest_error(code="UNKNOWN_EXCEPTION"):
+    return [{"errorCode": code, "message": "oops", "fields": []}]
+
+
+def soap_fault(code="UNKNOWN_EXCEPTION"):
+    return ('<e:Envelope xmlns:e="http://schemas.xmlsoap.org/soap/envelope/"><e:Body><e:Fault>'
+            f"<faultcode>sf:{code}</faultcode><faultstring>{code}: oops</faultstring></e:Fault></e:Body></e:Envelope>")
+
+
+class ErrorAfterTheWriteTests(ApplyCase):
+    """An error answer doesn't prove nothing was written. Only a refusal we know to be clean does."""
+
+    def test_an_attach_that_landed_behind_a_server_error(self):
+        self.add_contact("Ann Lee", "ann@acme.com")
+        for status, body in ((500, rest_error()), (503, rest_error("SERVER_UNAVAILABLE")), (408, rest_error()), (502, "<html>"),
+                             (404, "<html>")):
+            with self.subTest(status=status):
+                self.org.tables["OpportunityContactRole"].clear()
+                self.approve()
+                self.fake.break_after("POST", status, body)
+                self.apply()
+                self.assertNotIn("not written", [e.get("state") for e in self.log()])
+                self.assertIn(self.roles()[0]["Id"], [e.get("role") for e in self.log()])
+
+    def test_a_conversion_that_landed_behind_a_fault(self):
+        self.approve()
+        self.fake.break_after("convertLead", 500, soap_fault())
+        self.apply("--convert-leads")
+        contact = self.org.get("Lead", self.lead)["ConvertedContactId"]
+        self.assertIn(contact, [e.get("contact") for e in self.log()])
+        self.assertNotIn("not written", [e.get("state") for e in self.log()])
+
+    def test_a_clean_refusal_is_still_recorded_as_not_written(self):
+        self.approve()
+        self.fake.answer_next("convertLead", 500, soap_fault("INVALID_SESSION_ID"))
+        self.apply("--convert-leads")
+        self.assertEqual([e["state"] for e in self.log()], ["writing", "not written"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -36,6 +36,9 @@ except ImportError:  # Windows
 
 API = "68.0"
 TIMEOUT = 60  # seconds to wait for one answer
+# SOAP faults that come before any work is done. After any other fault, the write may have happened.
+CLEAN_FAULTS = ("INVALID_SESSION_ID", "REQUEST_LIMIT_EXCEEDED", "API_DISABLED_FOR_ORG", "API_CURRENTLY_DISABLED",
+                "INSUFFICIENT_ACCESS", "INSUFFICIENT_ACCESS_OR_READONLY", "UNSUPPORTED_API_VERSION")
 LOCAL = ("127.0.0.1", "localhost", "::1")
 
 
@@ -141,17 +144,22 @@ class Salesforce:
 
     @staticmethod
     def _refusal(status, body):
+        """The plain line for an error answer, marked unsure unless it proves nothing was written."""
+        if 300 <= status < 400:
+            return Problem("Salesforce sent this request to another address. Check SF_INSTANCE_URL.", stop=True)
         fault = tree(body)
         if fault is not None and fault.findtext(".//faultcode"):
             code = fault.findtext(".//faultcode").split(":")[-1]
-            return explain(code, (fault.findtext(".//faultstring") or "").replace(f"{code}: ", "", 1))
-        if 300 <= status < 400:
-            return Problem("Salesforce sent this request to another address. Check SF_INSTANCE_URL.", stop=True)
+            problem = explain(code, (fault.findtext(".//faultstring") or "").replace(f"{code}: ", "", 1))
+            problem.unsure = code not in CLEAN_FAULTS  # every SOAP fault comes as HTTP 500
+            return problem
         try:
             first = json.loads(body)[0]
-            return explain(first["errorCode"], first.get("message") or "", first.get("fields") or ())
+            problem = explain(first["errorCode"], first.get("message") or "", first.get("fields") or ())
+            problem.unsure = status >= 500 or status == 408
+            return problem
         except (ValueError, LookupError, TypeError):
-            return Problem(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=status >= 500)
+            return Problem(f"Salesforce couldn't answer (HTTP {status}). Try again later.", unsure=True)
 
     def soap(self, action, inner=""):
         """Call one SOAP action and return its <result>, with namespaces dropped."""
