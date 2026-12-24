@@ -88,5 +88,40 @@ class QueryTests(FakeCase):
         self.assertTrue(json.loads(self.call("GET", second["nextRecordsUrl"])[1])["done"])
 
 
+class ContactRoleTests(FakeCase):
+    PATH = "/services/data/v68.0/sobjects/OpportunityContactRole"
+
+    def setUp(self):
+        super().setUp()
+        acct = self.org.add("Account", Name="Acme")
+        self.deal = self.org.add("Opportunity", Name="Acme deal", AccountId=acct)
+        self.person = self.org.add("Contact", Name="Ann", Email="ann@acme.com", AccountId=acct)
+
+    def test_create_then_delete(self):
+        status, body = self.call("POST", self.PATH, {"OpportunityId": self.deal, "ContactId": self.person})
+        rid = json.loads(body)["id"]
+        self.assertEqual((status, json.loads(body)["success"]), (201, True))
+        self.assertEqual(self.org.get("OpportunityContactRole", rid)["ContactId"], self.person)
+        self.assertEqual(self.call("DELETE", f"{self.PATH}/{rid}"), (204, ""))
+        self.assertEqual(self.org.all("OpportunityContactRole"), [])
+        self.assertEqual(self.call("DELETE", f"{self.PATH}/{rid}")[0], 404)
+
+    def test_the_same_person_can_be_added_twice(self):
+        # Salesforce does not stop this, so the tool has to.
+        for _ in range(2):
+            self.call("POST", self.PATH, {"OpportunityId": self.deal, "ContactId": self.person})
+        self.assertEqual(len(self.org.all("OpportunityContactRole")), 2)
+
+    def test_missing_deal_is_refused(self):
+        status, body = self.call("POST", self.PATH, {"ContactId": self.person})
+        self.assertEqual((status, json.loads(body)[0]["errorCode"], json.loads(body)[0]["fields"]),
+                         (400, "REQUIRED_FIELD_MISSING", ["OpportunityId"]))
+
+    def test_every_write_is_counted(self):
+        self.call("POST", self.PATH, {"OpportunityId": self.deal, "ContactId": self.person})
+        self.soql("SELECT Id FROM Contact")
+        self.assertEqual([w[0] for w in self.sf.writes], ["POST"])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -296,6 +296,7 @@ class FakeSalesforce:
 
     def __init__(self, org, port=0):
         self.org, self.page_size, self.cursors, self.lock = org, 2000, {}, threading.Lock()
+        self.writes = []
         self.server = Server(("127.0.0.1", port), Handler)
         self.server.fake = self
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -317,7 +318,24 @@ class FakeSalesforce:
         m = re.fullmatch(f"{API}/query/(01g\\d+)-(\\d+)", url.path)
         if method == "GET" and m and m.group(1) in self.cursors:
             return 200, self.page(m.group(1), int(m.group(2)))
+        m = re.fullmatch(f"{API}/sobjects/OpportunityContactRole(?:/(\\w+))?", url.path)
+        if m and method == "POST" and not m.group(1):
+            self.writes.append((method, url.path, body))
+            return 201, {"id": self.add_role(json.loads(body)), "success": True, "errors": []}
+        if m and method == "DELETE" and m.group(1):
+            self.writes.append((method, url.path, body))
+            if not self.org.tables["OpportunityContactRole"].pop(m.group(1), None):
+                raise ApiError(404, "ENTITY_IS_DELETED", "entity is deleted")
+            return 204, ""
         raise ApiError(404, "NOT_FOUND", "The requested resource does not exist")
+
+    def add_role(self, values):
+        for field, kind in (("OpportunityId", "Opportunity"), ("ContactId", "Contact")):
+            if not values.get(field):
+                raise ApiError(400, "REQUIRED_FIELD_MISSING", f"Required fields are missing: [{field}]", [field])
+            if not self.org.get(kind, values[field]):
+                raise ApiError(400, "INVALID_CROSS_REFERENCE_KEY", "invalid cross reference id")
+        return self.org.add("OpportunityContactRole", **values)
 
     def page(self, key, start):
         rows, end = self.cursors[key], start + self.page_size
