@@ -779,9 +779,10 @@ def apply_row(sf, log, user, row, status):
                           "Wait a few minutes and run apply again. It looks before it writes.") from None
     log.write(entry, **done)
     try:
-        roles = roles_of(sf, log.entries[entry])
-        if roles and live["action"] == "attach":  # as it was made, so undo can tell if someone changes it later
-            log.write(entry, role_name=roles[0]["Role"], primary=roles[0]["IsPrimary"])
+        roles = roles_of(sf, log.entries[entry], live["email"])
+        for r in roles:
+            if r["Id"] == log.entries[entry].get("role"):  # as it was made, so undo can tell if someone changes it later
+                log.write(entry, role_name=r["Role"], primary=r["IsPrimary"])
         wrong = read_back(sf, roles, world.deals[live["deal_id"]])
     except Problem as e:
         wrong = [str(e).rstrip(".")]
@@ -791,14 +792,18 @@ def apply_row(sf, log, user, row, status):
     return "written", f"{live['action']}ed and verified"
 
 
-def roles_of(sf, entry):
-    return list(sf.query(f"SELECT Id, Role, IsPrimary FROM OpportunityContactRole WHERE OpportunityId = {quote(entry['deal'])}"
-                         f" AND ContactId = {quote(entry['contact'])}"))
+def roles_of(sf, entry, email):
+    """Every contact role this person has on the deal, also under a second contact with the same email."""
+    rows = sf.find("OpportunityContactRole", ["ContactId", "Contact.Email", "Role", "IsPrimary"], "OpportunityId", [entry["deal"]])
+    return [r for r in rows if r["ContactId"] == entry["contact"] or lower(email) and lower(cell(r, "Contact.Email")) == lower(email)]
 
 
 def read_back(sf, roles, before):
     """What is wrong after a write. Empty means the person is on the deal and nothing else on it moved."""
     wrong = [] if roles else ["the person is not on the deal"]
+    if len(roles) > 1:
+        wrong.append(f"the person is on the deal {len(roles)} times (contact roles {', '.join(r['Id'] for r in roles)}). Someone "
+                     f"or another run added them at the same moment. Remove the extra one by hand at {sf.url}/{before['Id']}")
     after, = sf.find("Opportunity", list(LEFT_ALONE), "Id", [before["Id"]]) or [{}]
     wrong += [f"the deal's {name} changed, probably by automation in your org" for field, name in LEFT_ALONE.items()
               if after.get(field) != before[field]]

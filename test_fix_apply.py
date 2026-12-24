@@ -393,6 +393,24 @@ class ReadBackTests(ApplyCase):
         self.fake.rest = rest
         self.not_verified("not on the deal")
 
+    def test_another_run_that_added_the_same_person_at_the_same_moment(self):
+        ann = self.org.all("Contact")[0]["Id"]
+        self.fake.on_write = lambda: self.org.add("OpportunityContactRole", OpportunityId=self.deal, ContactId=ann)
+        self.not_verified("on the deal 2 times", f"{self.fake.url}/{self.deal}", *[r["Id"] for r in self.roles()])
+        done = next(e for e in self.log() if e.get("state") == "done")
+        self.assertEqual(done["role"], self.roles()[-1]["Id"], "the record must name the role this run made")
+
+    def test_another_run_that_converted_the_same_person_at_the_same_moment(self):
+        self.org.tables["Contact"].clear()
+        self.approve()
+
+        def other_run():
+            self.attach(self.add_contact("Ann Lee", "Ann@acme.com"))
+        self.fake.on_write = other_run
+        self.apply("--convert-leads")
+        self.assertEqual(self.code, 1)
+        self.assertIn("on the deal 2 times", self.out)
+
     def test_a_read_that_fails_after_the_write_keeps_the_record(self):
         self.fake.on_write = lambda: self.fake.answer_next("GET", 403, [{"errorCode": "REQUEST_LIMIT_EXCEEDED", "message": ""}])
         self.not_verified("request limit")

@@ -201,6 +201,7 @@ The fix step is for Salesforce only. In HubSpot, [a workflow can create the deal
 - Amounts in different currencies are added together as if they were one currency.
 - "Traced to a lead" means a contact on the won deal had the same email as a lead record. It says nothing about which campaign caused the deal.
 - The report reads exports, so it's a snapshot. It doesn't write to your CRM.
+- Run one `apply` at a time. Two runs with the same undo file can't overlap, except on Windows. Two runs with different undo files can, and could add one person twice. If that happens, the row says so and the exit code is 1.
 - `fix_deals.py` sees only what your Salesforce user can see. If a contact is hidden from you, it can't warn you about a duplicate.
 - `fix_deals.py` has been tested against the bundled stand-in for Salesforce.
 

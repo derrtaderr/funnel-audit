@@ -119,7 +119,13 @@ and a link to the deal, and left for a person. If someone has given it a role si
 not undoable.
 
 **9. Checking the write.** "Verified" means the person was read back on the deal, and the deal's owner, stage
-and amount are what they were before. If automation in the org changed one of them, the row says so.
+and amount are what they were before. If automation in the org changed one of them, the row says so. If the person
+is on the deal more than once, by the same contact or by two contacts with one email, the row says so and a person
+removes the extra one.
+
+Two runs with the same undo file can't run at once: the second is refused. Two runs with different undo files aren't
+locked against each other, and on Windows no two runs are. They could both add one person at the same moment. The
+read-back above is what catches it.
 
 **10. Failures.** One bad row doesn't stop the others. An expired token or a used-up request limit does, because
 every later row would fail too. So does a write whose result is unknown. Any refused, failed, unknown or unverified
