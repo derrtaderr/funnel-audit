@@ -417,7 +417,7 @@ class World:
 
         self.deals_at = grouped(self.deals.values(), lambda d: d["AccountId"])
         self.roles_on = grouped(roles, lambda r: r["OpportunityId"])
-        self.contacts_at = grouped(contacts, lambda c: c["AccountId"])
+        self.contacts_named = grouped(contacts, lambda c: name_key(c["Name"]) and (c["AccountId"], name_key(c["Name"])))
         self.deals_of_email = grouped(roles, lambda r: lower(cell(r, "Contact.Email")))
         self.deals_of_contact = grouped(roles, lambda r: r["ContactId"])
         self.contacts_with = grouped(contacts, lambda c: lower(c["Email"]))
@@ -468,7 +468,8 @@ class World:
         `own` is the contact the row uses.
         """
         on_deal = grouped(self.roles_on.get(deal["Id"], ()), lambda r: r["ContactId"])
-        people = {c["Id"]: (c["Name"], c["Email"]) for c in self.contacts_at.get(deal["AccountId"], ())}
+        named = self.contacts_named.get((deal["AccountId"], name_key(lead["Name"])), ())
+        people = {c["Id"]: (c["Name"], c["Email"]) for c in named}
         people.update({r["ContactId"]: (cell(r, "Contact.Name"), cell(r, "Contact.Email")) for r in self.roles_on.get(deal["Id"], ())})
         twice = "they would be on the deal twice" if own else "converting would make a second contact"
         said, ids = [], []
