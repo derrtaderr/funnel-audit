@@ -116,7 +116,8 @@ proof that nothing was written.
 If the change isn't there either, the row is `UNKNOWN` and the run stops, because the write can still finish after
 the tool has looked. Writing a second row for the same person then could put them on the deal twice. The next run
 looks again. It writes nothing until it finds the change or 10 minutes have passed since the write was sent.
-Salesforce ends any transaction by then.
+Salesforce ends any transaction by then. Only the undo record knows about the wait, so the message gives its full
+path and says to keep using it if the plan is moved or made again.
 
 Two people can share an undo record. A run never finishes a record another Salesforce user left open: it looks for
 that user's work and can't be sure it sees it. It says whose it is, and `apply` writes nothing.
