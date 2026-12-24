@@ -225,6 +225,53 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.apply()
         self.assertEqual(self.code, 0, self.out)
 
+    def test_the_same_personal_address_turned_up_on_another_account(self):
+        self.org.get("Lead", self.lead)["Email"] = "ann@gmail.com"
+        self.approve()
+        twin = self.org.add("Account", Name="Globex")
+        self.add_contact("Ann", "ann@gmail.com", twin)
+        self.refused("another account", twin)
+
+
+class FailureTests(ApplyCase):
+    def setUp(self):
+        super().setUp()
+        self.ann = self.add_contact("Ann Lee", "ann@acme.com")
+        self.bo = self.add_contact("Bo Ray", "bo@acme.com")
+        self.bo_lead = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
+        self.pairs = [(self.lead, self.deal), (self.bo_lead, self.deal)]
+
+    def test_two_approved_deals_for_one_lead_means_neither(self):
+        other = self.add_deal("Acme expansion", self.acct)
+        self.approve()
+        self.apply()
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+        self.assertIn("2 deals approved", self.out)
+        self.assertEqual(self.roles(other) + self.roles(), [])
+
+    def test_one_bad_row_does_not_stop_the_next(self):
+        self.approve(*self.pairs)
+        self.fake.answer_next("POST", 400, [{"errorCode": "FIELD_CUSTOM_VALIDATION_EXCEPTION", "message": "Pick a role", "fields": []}])
+        self.apply()
+        self.assertEqual(self.code, 1)
+        self.assertIn("Pick a role", self.out)
+        self.assertEqual([r["ContactId"] for r in self.roles()], [self.bo])
+        self.apply()
+        self.assertEqual((self.code, len(self.roles())), (0, 2), "a rerun picks up the one that failed")
+
+    def test_an_expired_token_stops_the_run_and_says_what_was_left(self):
+        self.approve(*self.pairs)
+        self.fake.answer_next("POST", 401, [{"errorCode": "INVALID_SESSION_ID", "message": ""}])
+        self.apply()
+        self.assertEqual((self.code, self.roles()), (1, []))
+        self.assertIn("SF_ACCESS_TOKEN", self.out)
+        self.assertIn("1 row was not tried", self.out)
+
+    def test_the_summary_counts_every_kind(self):
+        self.approve(*self.pairs)
+        self.attach(self.bo)
+        self.assertIn("1 written, 1 already done, 0 waiting, 0 not done", self.apply())
+
 
 if __name__ == "__main__":
     unittest.main()

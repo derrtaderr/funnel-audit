@@ -333,7 +333,8 @@ class World:
         dom = fa.domain(lead["Email"])
         sites = {dom, site(cell(deal, "Account.Website"))} - {None, ""} - fa.FREE_MAIL
         found = {a["Id"] for a in self.accounts.values() if fa.company_key(a["Name"]) in names or site(a["Website"]) in sites}
-        found |= {c["AccountId"] for c in self.contacts.values() if dom and fa.domain(c["Email"]) == dom}
+        found |= {c["AccountId"] for c in self.contacts.values() if dom and fa.domain(c["Email"]) == dom
+                  or lead["Email"] and lower(c["Email"]) == lower(lead["Email"])}
         return sorted(found - {deal["AccountId"], None})
 
     def candidates(self, lead, listed):
@@ -448,7 +449,7 @@ def plan_row(world, lead_id, deal_id, others):
         ask.append(f"There are {len(others) + 1} live deals this person could go on. Approve one at most.")
     lookalikes = world.lookalikes(lead, deal)
     if lookalikes:
-        ask.append(f"Another account shares this company name or email domain ({', '.join(lookalikes)}). "
+        ask.append(f"Another account shares this company name or email ({', '.join(lookalikes)}). "
                    "Check this is the right one.")
     if len(same) > 1:
         ask.append(f"{len(same)} contacts on this account have this email. This row uses the oldest.")
@@ -574,11 +575,11 @@ def changes(row, live):
 
 
 def apply_row(sf, row, status):
-    """Do one approved row. Returns what happened, in a few words."""
+    """Do one approved row. Returns what happened, as a kind to count and words to print."""
     world = World(sf, [(row["lead_id"], row["deal_id"])])
     live = next(r for r in plan_lead(world, row["lead_id"], [row["deal_id"]]) if r["deal_id"] == row["deal_id"])
     if live.get("on") == row["deal_id"]:
-        return "already done"
+        return "already done", "already done"
     if live["status"] == SKIPPED:
         raise Problem(live["why"])
     if row["status"] == SKIPPED:
@@ -588,31 +589,45 @@ def apply_row(sf, row, status):
         raise Problem(f"Changed since the plan: {'; '.join(changed)}. Run plan again.")
     if live["action"] == "convert":
         if not status:
-            return "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
+            return "waiting", "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
         sf.convert(live["lead_id"], live["account_id"], live["deal_id"], status)
     else:
         sf.attach(live["deal_id"], live["contact_id"])
     after = World(sf, [(row["lead_id"], row["deal_id"])])
     if not after.already_on(after.leads[row["lead_id"]], [row["deal_id"]]):
         raise Problem("Salesforce accepted this, but the person is not on the deal when read back.")
-    return f"{live['action']}ed and verified"
+    return "written", f"{live['action']}ed and verified"
 
 
 def cmd_apply(args):
     sf = connect()
     approved = read_plan(args.plan, sf.whoami()["org"])
-    status = converted_status(sf, args.converted_status) if args.convert_leads and approved else None
-    failed = 0
-    for row in approved:
-        try:
-            result = apply_row(sf, row, status)
-        except Problem as e:
-            failed += 1
-            result = f"not done. {e}"
-        print(clean(f"{row['lead_name']} -> {row['deal_name']}: {result}"))
     if not approved:
         print("No rows are approved, so nothing was written.")
-    return 1 if failed else 0
+        return 0
+    status = converted_status(sf, args.converted_status) if args.convert_leads else None
+    deals = {}
+    for row in approved:
+        deals.setdefault(row["lead_id"], set()).add(row["deal_id"])
+    count = Counter()
+    for i, row in enumerate(approved):
+        stop = False
+        try:
+            if len(deals[row["lead_id"]]) > 1:
+                raise Problem(f"This person has {len(deals[row['lead_id']])} deals approved. Keep the yes on one of them.")
+            kind, words = apply_row(sf, row, status)
+        except Problem as e:
+            kind, words, stop = "not done", f"NOT DONE. {e}", e.stop
+        count[kind] += 1
+        print(clean(f"{row['lead_name']} -> {row['deal_name']}: {words}"))
+        if stop:
+            left = len(approved) - i - 1
+            print(f"Stopped here. {left} {'row was' if left == 1 else 'rows were'} not tried.")
+            break
+    print(", ".join(f"{count[k]} {k}" for k in ("written", "already done", "waiting", "not done")) + ".")
+    if count["written"]:
+        print("Run export and the report again to see the change.")
+    return 1 if count["not done"] else 0
 
 
 # --- command line --------------------------------------------------------------------------------------------
