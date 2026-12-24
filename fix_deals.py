@@ -516,6 +516,58 @@ def cmd_plan(args):
     return 0
 
 
+# --- apply ---------------------------------------------------------------------------------------------------
+
+def read_plan(path, org):
+    """The approved rows of a plan, after checking the whole plan was made for this org."""
+    rows = [row for _, row in check_plan(path, org)]
+    approved = [r for r in rows if (r["approve"] or "").strip().lower() == "yes"]
+    odd = sum(1 for r in rows if (r["approve"] or "").strip() and r not in approved)
+    if odd:
+        print(f"{odd} rows have something else in approve and were left out: only the word yes counts.")
+    return approved
+
+
+def check_plan(path, org):
+    lines = read_csv(path, COLUMNS, "Use the file that plan wrote.")
+    for line, row in lines:
+        if row["org_id"] != org:
+            raise Problem(f"{path} line {line} was planned for another Salesforce org. Run plan again on this one.")
+        for column, kind in (("lead_id", "Lead"), ("deal_id", "Opportunity")):
+            if full_id(row[column], kind) != row[column]:
+                raise Problem(f"{path} line {line}: {column} is damaged. Run plan again.")
+    return lines
+
+
+def apply_row(sf, row):
+    """Do one approved row. Returns what happened, in a few words."""
+    world = World(sf, [(row["lead_id"], row["deal_id"])])
+    live = next(r for r in plan_lead(world, row["lead_id"], [row["deal_id"]]) if r["deal_id"] == row["deal_id"])
+    if live.get("on") == row["deal_id"]:
+        return "already done"
+    sf.attach(live["deal_id"], live["contact_id"])
+    after = World(sf, [(row["lead_id"], row["deal_id"])])
+    if not after.already_on(after.leads[row["lead_id"]], [row["deal_id"]]):
+        raise Problem("Salesforce accepted this, but the person is not on the deal when read back.")
+    return "attached and verified"
+
+
+def cmd_apply(args):
+    sf = connect()
+    approved = read_plan(args.plan, sf.whoami()["org"])
+    failed = 0
+    for row in approved:
+        try:
+            result = apply_row(sf, row)
+        except Problem as e:
+            failed += 1
+            result = f"not done. {e}"
+        print(clean(f"{row['lead_name']} -> {row['deal_name']}: {result}"))
+    if not approved:
+        print("No rows are approved, so nothing was written.")
+    return 1 if failed else 0
+
+
 # --- command line --------------------------------------------------------------------------------------------
 
 def main(argv=None):
@@ -529,6 +581,9 @@ def main(argv=None):
                    help="hand_raisers_off_deal.csv, stranded_leads.csv, or both")
     c.add_argument("--out", required=True, metavar="PLAN.csv", help="where to write the plan")
     c.set_defaults(run=cmd_plan)
+    c = sub.add_parser("apply", help="write the rows you approved")
+    c.add_argument("plan", metavar="PLAN.csv")
+    c.set_defaults(run=cmd_apply)
     args = p.parse_args(argv)
     try:
         return args.run(args)
