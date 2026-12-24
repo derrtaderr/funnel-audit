@@ -538,7 +538,7 @@ class ReadBackTests(ApplyCase):
 
     def test_a_write_that_never_showed_is_not_made_again(self):
         self.org.hidden.add("OpportunityContactRole")
-        self.not_verified("does not show on the deal")
+        self.not_verified("does not show on the deal", "they may already have been on it")
         self.apply()
         self.assertEqual((self.code, self.fake.writes), (1, []))
         self.assertIn("An earlier run added this person", self.out)

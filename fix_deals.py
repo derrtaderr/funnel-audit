@@ -1018,7 +1018,7 @@ def read_back(sf, roles, before):
     now = sf.find("Opportunity", list(LEFT_ALONE), "Id", [before["Id"]])
     if not now:
         return [HIDDEN.format("deal").rstrip(".")]
-    wrong = [] if roles else ["the person does not show on the deal"]
+    wrong = [] if roles else ["the person does not show on the deal (if you can't see its contact roles, they may already have been on it)"]
     if len(roles) > 1:
         wrong.append(f"the person is on the deal {len(roles)} times (contact roles {', '.join(r['Id'] for r in roles)}). Someone "
                      f"or another run added them at the same moment. Remove the extra one by hand at {sf.url}/{before['Id']}")
