@@ -165,6 +165,11 @@ class SoapTests(FixCase):
     def test_says_which_org_and_user_the_token_belongs_to(self):
         self.assertEqual(fd.connect().whoami(), {"org": self.org.id, "org_name": "Demo Org", "user": self.org.user_id})
 
+    def test_the_token_is_sent_once_in_the_place_that_was_tested(self):
+        # The live check of convertLead used the session header alone.
+        fd.connect().whoami()
+        self.assertIsNone(self.fake.last_headers["Authorization"])
+
     def test_a_fault_is_the_same_plain_line(self):
         with mock.patch.dict(os.environ, {"SF_ACCESS_TOKEN": "old"}):
             with self.assertRaises(fd.Problem) as c:

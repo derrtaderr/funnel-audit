@@ -290,6 +290,7 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length).decode()
         fake.hits += 1
+        fake.last_headers = self.headers
         if fake.delay:
             time.sleep(fake.delay)
         kind = "SOAP" if self.path == SOAP else self.command

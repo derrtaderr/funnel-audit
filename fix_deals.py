@@ -122,8 +122,9 @@ class Salesforce:
         self._open = urllib.request.build_opener(NoRedirect).open
 
     def _send(self, method, path, body=None, headers=None):
-        req = urllib.request.Request(self.url + path, data=body, method=method,
-                                     headers={"Authorization": f"Bearer {self._token}", **(headers or {})})
+        req = urllib.request.Request(self.url + path, data=body, method=method, headers=headers or {})
+        if not path.startswith("/services/Soap/"):  # SOAP carries the token in its body
+            req.add_header("Authorization", f"Bearer {self._token}")
         try:
             with self._open(req, timeout=TIMEOUT) as r:
                 return r.read()
@@ -506,11 +507,14 @@ def plan_row(world, lead_id, deal_id, others):
 def read_csv(path, needs, hint):
     """The rows of a CSV file as (line number, row), checked for the columns we need."""
     with open(path, newline="", encoding="utf-8-sig") as f:
-        reader = csv.DictReader(f)
-        missing = [c for c in needs if c not in (reader.fieldnames or [])]
-        if missing:
-            raise Problem(f"{path} has no {missing[0]} column. {hint}")
-        return [(reader.line_num, row) for row in reader]
+        try:
+            reader = csv.DictReader(f)
+            missing = [c for c in needs if c not in (reader.fieldnames or [])]
+            if missing:
+                raise Problem(f"{path} has no {missing[0]} column. {hint}")
+            return [(reader.line_num, row) for row in reader]
+        except UnicodeDecodeError:
+            raise Problem(f"{path} was saved in an older text format. Save it again as CSV UTF-8.") from None
 
 
 def read_list(path):

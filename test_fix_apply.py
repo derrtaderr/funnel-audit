@@ -78,6 +78,14 @@ class AttachTests(ApplyCase):
         self.assertIn("column", self.apply())
         self.assertEqual(self.code, 1)
 
+    def test_a_plan_saved_in_an_old_encoding_says_how_to_save_it(self):
+        self.approve()
+        with open(self.path("plan.csv"), "ab") as f:
+            f.write(b"\xe9\n")
+        self.assertIn("CSV UTF-8", self.apply())
+        self.assertIn("plan.csv", self.out)
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+
     def test_a_damaged_id_is_refused_with_its_line(self):
         rows = self.approve()
         rows[0]["deal_id"] = "006/../../x"
