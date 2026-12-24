@@ -5,6 +5,7 @@ Standard library only. Unlike funnel_audit.py, this script connects to Salesforc
 """
 import argparse
 import csv
+import datetime as dt
 import http.client
 import json
 import os
@@ -12,6 +13,7 @@ import re
 import socket
 import sys
 import unicodedata
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +22,11 @@ from collections import Counter
 from xml.sax.saxutils import escape
 
 import funnel_audit as fa
+
+try:
+    import fcntl  # keeps two runs from writing at once
+except ImportError:  # Windows
+    fcntl = None
 
 API = "68.0"
 TIMEOUT = 60  # seconds to wait for one answer
@@ -518,6 +525,66 @@ def cmd_plan(args):
     return 0
 
 
+# --- the undo record -----------------------------------------------------------------------------------------
+
+class UndoLog:
+    """One JSON line before each write and more after it, each forced to disk. Ids only, no names or emails.
+
+    Lines with the same id describe the same write, and later ones add to earlier ones. `state` goes from
+    writing to done or not written, and from done to undone.
+    """
+
+    def __init__(self, path, org):
+        self.path, self.org, self.entries = path, org, {}
+        new = not os.path.exists(path)
+        self.f = os.fdopen(os.open(path, os.O_RDWR | os.O_APPEND | os.O_CREAT, 0o600), "a+", encoding="utf-8")
+        try:
+            self._lock()
+            self.f.seek(0)
+            for line in self.f:
+                e = json.loads(line)
+                self.entries.setdefault(e["id"], {}).update(e)
+            if any(e["org"] != org for e in self.entries.values()):
+                raise Problem(f"{path} belongs to another Salesforce org. Use --undo-file with a new name.")
+            if new:
+                sync_folder(path)
+        except BaseException:
+            self.close()
+            raise
+
+    def _lock(self):
+        if fcntl:
+            try:
+                fcntl.flock(self.f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise Problem(f"Another run is already running with {self.path}. Wait for it to finish.") from None
+
+    def write(self, eid, **fields):
+        fields = {"id": eid, **fields, "at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
+        self.f.write(json.dumps(fields) + "\n")
+        self.f.flush()
+        os.fsync(self.f.fileno())
+        self.entries.setdefault(eid, {}).update(fields)
+
+    def start(self, **fields):
+        eid = uuid.uuid4().hex
+        self.write(eid, state="writing", org=self.org, **fields)
+        return eid
+
+    def close(self):
+        self.f.close()
+
+
+def sync_folder(path):
+    """Make a new file's name survive a power cut, where the system allows it."""
+    if os.name == "posix":
+        folder = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+        try:
+            os.fsync(folder)
+        finally:
+            os.close(folder)
+
+
 # --- apply ---------------------------------------------------------------------------------------------------
 
 def read_plan(path, org):
@@ -574,7 +641,7 @@ def changes(row, live):
     return out
 
 
-def apply_row(sf, row, status):
+def apply_row(sf, log, user, row, status):
     """Do one approved row. Returns what happened, as a kind to count and words to print."""
     world = World(sf, [(row["lead_id"], row["deal_id"])])
     live = next(r for r in plan_lead(world, row["lead_id"], [row["deal_id"]]) if r["deal_id"] == row["deal_id"])
@@ -587,25 +654,42 @@ def apply_row(sf, row, status):
     changed = changes(row, live)
     if changed:
         raise Problem(f"Changed since the plan: {'; '.join(changed)}. Run plan again.")
-    if live["action"] == "convert":
-        if not status:
-            return "waiting", "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
-        sf.convert(live["lead_id"], live["account_id"], live["deal_id"], status)
-    else:
-        sf.attach(live["deal_id"], live["contact_id"])
+    if live["action"] == "convert" and not status:
+        return "waiting", "waiting. This one converts a lead, which can't be undone. Add --convert-leads to run it."
+    entry = log.start(action=live["action"], user=user, lead=live["lead_id"], deal=live["deal_id"],
+                      account=live["account_id"], contact=live["contact_id"])
+    try:
+        if live["action"] == "convert":
+            done = {"contact": sf.convert(live["lead_id"], live["account_id"], live["deal_id"], status)}
+        else:
+            done = {"role": sf.attach(live["deal_id"], live["contact_id"])}
+    except Problem:
+        log.write(entry, state="not written")
+        raise
+    log.write(entry, state="done", **done)
     after = World(sf, [(row["lead_id"], row["deal_id"])])
     if not after.already_on(after.leads[row["lead_id"]], [row["deal_id"]]):
         raise Problem("Salesforce accepted this, but the person is not on the deal when read back.")
+    log.write(entry, verified=True)
     return "written", f"{live['action']}ed and verified"
 
 
 def cmd_apply(args):
     sf = connect()
-    approved = read_plan(args.plan, sf.whoami()["org"])
+    me = sf.whoami()
+    approved = read_plan(args.plan, me["org"])
     if not approved:
         print("No rows are approved, so nothing was written.")
         return 0
     status = converted_status(sf, args.converted_status) if args.convert_leads else None
+    log = UndoLog(args.undo_file or os.path.join(os.path.dirname(args.plan), "undo.jsonl"), me["org"])
+    try:
+        return apply_rows(sf, log, me["user"], approved, status)
+    finally:
+        log.close()
+
+
+def apply_rows(sf, log, user, approved, status):
     deals = {}
     for row in approved:
         deals.setdefault(row["lead_id"], set()).add(row["deal_id"])
@@ -615,7 +699,7 @@ def cmd_apply(args):
         try:
             if len(deals[row["lead_id"]]) > 1:
                 raise Problem(f"This person has {len(deals[row['lead_id']])} deals approved. Keep the yes on one of them.")
-            kind, words = apply_row(sf, row, status)
+            kind, words = apply_row(sf, log, user, row, status)
         except Problem as e:
             kind, words, stop = "not done", f"NOT DONE. {e}", e.stop
         count[kind] += 1
@@ -626,6 +710,7 @@ def cmd_apply(args):
             break
     print(", ".join(f"{count[k]} {k}" for k in ("written", "already done", "waiting", "not done")) + ".")
     if count["written"]:
+        print(f"Undo record: {log.path}")
         print("Run export and the report again to see the change.")
     return 1 if count["not done"] else 0
 
@@ -647,6 +732,7 @@ def main(argv=None):
     c.add_argument("plan", metavar="PLAN.csv")
     c.add_argument("--convert-leads", action="store_true", help="also run approved conversions, which can't be undone")
     c.add_argument("--converted-status", metavar="NAME", help="lead status to convert to (default: your org's first one)")
+    c.add_argument("--undo-file", metavar="FILE", help="where to keep the undo record (default: undo.jsonl next to the plan)")
     c.set_defaults(run=cmd_apply)
     args = p.parse_args(argv)
     try:

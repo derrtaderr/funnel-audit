@@ -295,6 +295,8 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == SOAP:
             with fake.lock:
                 status, out = fake.soap(body)
+            if kind in fake.drops:
+                return self.hang_up(kind)
             return self.reply(status, out, "text/xml; charset=UTF-8")
         with fake.lock:
             try:
@@ -303,7 +305,13 @@ class Handler(BaseHTTPRequestHandler):
                 status, out = fake.rest(self.command, self.path, body)
             except ApiError as e:
                 status, out = e.status, [{"message": e.message, "errorCode": e.code, "fields": e.fields}]
+        if kind in fake.drops:
+            return self.hang_up(kind)
         self.reply(status, out)
+
+    def hang_up(self, kind):
+        self.server.fake.drops.remove(kind)
+        self.close_connection = True
 
     do_GET = do_POST = do_DELETE = do_PATCH = handle_one
 
@@ -324,7 +332,8 @@ class FakeSalesforce:
     def __init__(self, org, port=0):
         self.org, self.page_size, self.cursors, self.lock = org, 2000, {}, threading.Lock()
         self.writes = []
-        self.hits, self.delay, self.canned = 0, 0, []
+        self.hits, self.delay, self.canned, self.drops = 0, 0, [], []
+        self.on_write = lambda: None  # called just before each write
         self.server = Server(("127.0.0.1", port), Handler)
         self.server.fake = self
         self.url = f"http://127.0.0.1:{self.server.server_port}"
@@ -335,10 +344,18 @@ class FakeSalesforce:
         """Give this answer to the next GET, POST, DELETE or SOAP call instead of doing the work."""
         self.canned.append((kind, status, body, headers))
 
+    def drop_next(self, kind):
+        """Do the next GET, POST, DELETE or SOAP call, then hang up without answering."""
+        self.drops.append(kind)
+
     def close(self):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join()
+
+    def wrote(self, *what):
+        self.on_write()
+        self.writes.append(what)
 
     def rest(self, method, path, body):
         url = urllib.parse.urlsplit(path)
@@ -352,10 +369,10 @@ class FakeSalesforce:
             return 200, self.page(m.group(1), int(m.group(2)))
         m = re.fullmatch(f"{API}/sobjects/OpportunityContactRole(?:/(\\w+))?", url.path)
         if m and method == "POST" and not m.group(1):
-            self.writes.append((method, url.path, body))
+            self.wrote(method, url.path, body)
             return 201, {"id": self.add_role(json.loads(body)), "success": True, "errors": []}
         if m and method == "DELETE" and m.group(1):
-            self.writes.append((method, url.path, body))
+            self.wrote(method, url.path, body)
             if not self.org.tables["OpportunityContactRole"].pop(m.group(1), None):
                 raise ApiError(404, "ENTITY_IS_DELETED", "entity is deleted")
             return 204, ""
@@ -376,7 +393,7 @@ class FakeSalesforce:
                               f'/soap/envelope/" xmlns:sf="urn:fault.partner.soap.sforce.com"><soapenv:Body><soapenv:Fault>'
                               f"<faultcode>sf:{e.code}</faultcode><faultstring>{escape(e.message)}</faultstring>"
                               "</soapenv:Fault></soapenv:Body></soapenv:Envelope>")
-        self.writes.append(("convertLead", SOAP, body))
+        self.wrote("convertLead", SOAP, body)
         try:
             contact, deal = self.convert(ask)
         except ApiError as e:

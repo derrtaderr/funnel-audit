@@ -273,5 +273,56 @@ class FailureTests(ApplyCase):
         self.assertIn("1 written, 1 already done, 0 waiting, 0 not done", self.apply())
 
 
+class UndoRecordTests(ApplyCase):
+    def setUp(self):
+        super().setUp()
+        self.ann = self.add_contact("Ann Lee", "ann@acme.com")
+
+    def test_the_record_is_on_disk_before_the_write_and_finished_after(self):
+        seen = []
+        self.fake.on_write = lambda: seen.extend(self.log())
+        self.approve()
+        self.apply()
+        self.assertEqual([(e["state"], e["deal"], e["contact"]) for e in seen], [("writing", self.deal, self.ann)])
+        self.assertEqual([(e["state"], e["role"]) for e in self.log()[1:2]], [("done", self.roles()[0]["Id"])])
+        self.assertTrue(self.log()[-1]["verified"])
+
+    def test_it_holds_ids_only_and_only_you_can_read_it(self):
+        self.approve()
+        self.apply()
+        with open(self.path("undo.jsonl")) as f:
+            text = f.read()
+        for private in ("ann", "Lee", "acme", "Acme", self.org.token):
+            self.assertNotIn(private, text)
+        self.assertEqual(os.stat(self.path("undo.jsonl")).st_mode & 0o077, 0)
+
+    def test_no_record_means_no_write(self):
+        self.approve()
+        self.apply("--undo-file", self.path("no/such/folder/undo.jsonl"))
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+
+    def test_a_refused_write_is_recorded_as_not_written(self):
+        self.approve()
+        self.fake.answer_next("POST", 400, [{"errorCode": "UNABLE_TO_LOCK_ROW", "message": "busy", "fields": []}])
+        self.apply()
+        self.assertEqual(self.log()[-1]["state"], "not written")
+
+    def test_a_record_from_another_org_is_not_mixed_in(self):
+        with open(self.path("undo.jsonl"), "w") as f:
+            f.write(json.dumps({"id": "x", "state": "done", "org": "00D000000000001EAA", "action": "attach"}) + "\n")
+        self.approve()
+        self.assertIn("another", self.apply())
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+
+    def test_two_runs_at_once_are_refused(self):
+        self.approve()
+        held = fd.UndoLog(self.path("undo.jsonl"), self.org.id)
+        self.assertIn("already running", self.apply())
+        self.assertEqual((self.code, self.fake.writes), (1, []))
+        held.close()
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+
+
 if __name__ == "__main__":
     unittest.main()
