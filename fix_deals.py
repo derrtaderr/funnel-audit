@@ -275,7 +275,8 @@ def cmd_export(args):
 # --- plan ----------------------------------------------------------------------------------------------------
 
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
-           "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts", "org_id"]
+           "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
+           "fills_lead_source", "org_id"]
 STRONG = ("email", "email domain")  # good enough to propose without a person's look
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
 
@@ -288,7 +289,7 @@ class World:
         self.leads = by_id(sf.find("Lead", ["Name", "Email", "Company", "LeadSource", "CreatedDate", "IsConverted",
                                               "ConvertedContactId", "ConvertedOpportunityId"], "Id", lead_ids))
         fields = ["Name", "AccountId", "Account.Name", "Account.Website", "StageName", "Amount", "IsClosed", "IsWon",
-                  "CreatedDate"]
+                  "LeadSource", "CreatedDate"]
         self.deals = by_id(sf.find("Opportunity", fields, "Id", deal_ids))
         accounts = {d["AccountId"] for d in self.deals.values()} - {None}
         self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", accounts)))
@@ -426,21 +427,26 @@ def plan_row(world, lead_id, deal_id, others):
         ask.append(f"There are {len(others) + 1} live deals this person could go on. Approve one at most.")
     lookalikes = world.lookalikes(lead, deal)
     if lookalikes:
-        ask.append(f"Another account shares this company name or email domain ({', '.join(lookalikes)}). Check this is the right one.")
+        ask.append(f"Another account shares this company name or email domain ({', '.join(lookalikes)}). "
+                   "Check this is the right one.")
     if len(same) > 1:
         ask.append(f"{len(same)} contacts on this account have this email. This row uses the oldest.")
     elsewhere = [c["Id"] for c in world.contacts.values() if lead["Email"] and lower(c["Email"]) == lower(lead["Email"])
                  and c["AccountId"] != deal["AccountId"]]
     if elsewhere and not contact:
-        ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). Converting would make a second contact.")
-    status = PROPOSED if how in STRONG and not ask else ASK
+        ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). "
+                   "Converting would make a second contact.")
+    fills = lead["LeadSource"] if not contact and not deal["LeadSource"] else None
     if contact:
         effects = "Can be undone. The lead itself stays open."
     else:
-        effects = "Can't be undone."
-    return {**base_row(world, lead_id, deal_id), "status": status, "action": "attach" if contact else "convert",
-            "contact_id": contact and contact["Id"], "matched_by": how, "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
-            "other_accounts": " ".join(lookalikes)}
+        effects = "Converts the lead, which can't be undone, and makes a new contact on this account."
+        if fills:
+            effects += f" The deal's lead source is blank and will be filled with '{fills}'."
+    return {**base_row(world, lead_id, deal_id), "status": PROPOSED if how in STRONG and not ask else ASK,
+            "action": "attach" if contact else "convert", "contact_id": contact and contact["Id"], "matched_by": how,
+            "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
+            "other_accounts": " ".join(lookalikes), "fills_lead_source": fills}
 
 
 def read_list(path):

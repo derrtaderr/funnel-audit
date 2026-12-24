@@ -188,5 +188,25 @@ class SkippedTests(PlanCase):
         self.assertEqual({r["deal_id"]: r["status"] for r in rows}, {lost: "skipped", self.deal: "proposed"})
 
 
+class SideEffectTests(PlanCase):
+    def test_a_conversion_says_it_is_final_and_fills_a_blank_lead_source(self):
+        row, = self.plan()
+        self.assertIn("can't be undone", row["side_effects"])
+        self.assertIn("lead source is blank and will be filled with 'Demo Request'", row["side_effects"])
+        self.assertEqual(row["fills_lead_source"], "Demo Request")
+
+    def test_a_deal_with_a_lead_source_keeps_it(self):
+        self.org.get("Opportunity", self.deal)["LeadSource"] = "Webinar"
+        row, = self.plan()
+        self.assertEqual(row["fills_lead_source"], "")
+        self.assertNotIn("lead source", row["side_effects"])
+
+    def test_attaching_never_fills_the_lead_source(self):
+        self.add_contact("Ann", "ann@acme.com")
+        row, = self.plan()
+        self.assertEqual(row["fills_lead_source"], "")
+        self.assertIn("Can be undone", row["side_effects"])
+
+
 if __name__ == "__main__":
     unittest.main()
