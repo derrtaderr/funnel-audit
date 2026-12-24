@@ -178,6 +178,17 @@ class DiskTests(UndoCase):
         self.undo()
         self.assertEqual(self.code, 0, self.out)
 
+    def test_it_stops_there_and_the_next_run_does_the_rest(self):
+        bo = self.add_contact("Bo", "bo@acme.com")
+        self.approve((self.lead, self.deal), (self.add_lead("Bo", "bo@acme.com", "Acme"), self.deal))
+        self.apply()
+        self.assertEqual(self.code, 0, self.out)
+        with mock.patch.object(os, "fsync", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.undo()
+        self.assertEqual((self.code, len(self.fake.writes)), (1, 1), self.out)
+        self.undo()
+        self.assertEqual((self.code, {r["ContactId"] for r in self.roles()} & {self.ann, bo}), (0, set()), self.out)
+
     def test_one_that_was_already_gone_is_not_called_removed(self):
         self.applied()
         del self.org.tables["OpportunityContactRole"][self.made()["Id"]]

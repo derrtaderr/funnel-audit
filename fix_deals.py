@@ -417,7 +417,7 @@ class World:
 
         self.deals_at = grouped(self.deals.values(), lambda d: d["AccountId"])
         self.roles_on = grouped(roles, lambda r: r["OpportunityId"])
-        self.contacts_named = grouped(contacts, lambda c: name_key(c["Name"]) and (c["AccountId"], name_key(c["Name"])))
+        self.contacts_named = grouped(contacts, lambda c: (c["AccountId"], name_key(c["Name"])))
         self.deals_of_email = grouped(roles, lambda r: lower(cell(r, "Contact.Email")))
         self.deals_of_contact = grouped(roles, lambda r: r["ContactId"])
         self.contacts_with = grouped(contacts, lambda c: lower(c["Email"]))

@@ -220,9 +220,9 @@ class SamePersonOtherEmailTests(PlanCase):
                        "add that contact to the deal by hand")
 
     def test_beside_the_contact_the_row_attaches(self):
-        self.add_contact("Ann Lee", "ann@acme.com")
+        ann = self.add_contact("Ann Lee", "ann@acme.com")
         twin = self.add_contact("Ann Lee", "ann@home.example")
-        self.looked_at(twin, "not on this deal", action="attach")
+        self.looked_at(twin, "not on this deal", f"they have two contacts, and this row puts {ann} on the deal", action="attach")
         self.attach(twin)
         self.looked_at(twin, "already on this deal", "on the deal twice", action="attach")
 
