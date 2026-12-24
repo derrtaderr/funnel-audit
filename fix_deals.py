@@ -502,7 +502,7 @@ class World:
         same = [c for c in self.contacts_with.get(lower(lead["Email"]), ()) if c["AccountId"] == account]
         if same:
             return ("email", "The lead's email is the email of a contact on this account.",
-                    sorted(same, key=lambda c: c["CreatedDate"]))
+                    sorted(same, key=lambda c: (not same_name(c["Name"], lead["Name"]), c["CreatedDate"])))
         if dom and site(cell(deal, "Account.Website")) == dom:
             return "email domain", "The lead's work email matches the account's website.", []
         if any(c["AccountId"] == account for c in self.contacts_from.get(dom, ())):
@@ -630,7 +630,9 @@ def plan_row(world, lead_id, deal_id, others):
         ask.append(f"That contact is {contact['Name']} ({contact['Id']}), not {lead['Name']}. Approving puts {contact['Name']} "
                    "on the deal. If they are two people sharing an address, leave this row blank.")
     if len(same) > 1:
-        ask.append(f"{len(same)} contacts on this account have this email. This row uses the oldest.")
+        alike = sum(same_name(c["Name"], lead["Name"]) for c in same)
+        ask.append(f"{len(same)} contacts on this account have this email. This row uses {contact['Name']} ({contact['Id']}), "
+                   + ("the one with the lead's name." if alike == 1 else "the oldest with the lead's name." if alike else "the oldest."))
     elsewhere = [c["Id"] for c in world.contacts_with.get(lower(lead["Email"]), ()) if c["AccountId"] != deal["AccountId"]]
     if elsewhere and not contact:
         ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). "

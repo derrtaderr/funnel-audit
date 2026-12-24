@@ -209,6 +209,17 @@ class SharedEmailTests(PlanCase):
         self.add_contact("ANN  L\u00e9e", "info@acme.com")
         self.assertEqual(self.plan()[0]["status"], "proposed")
 
+    def test_of_two_contacts_the_one_with_the_leads_name_is_used(self):
+        bo = self.add_contact("Bo Diaz", "info@acme.com", CreatedDate="2020-01-01T00:00:00.000+0000")
+        ann = self.add_contact("Ann LEE", "info@acme.com")
+        row, = self.plan()
+        self.assertEqual((row["status"], row["contact_id"]), ("needs a person", ann))
+        self.assertIn(f"2 contacts on this account have this email. This row uses Ann LEE ({ann})", row["why"])
+        self.org.get("Lead", self.lead)["Name"] = "Cy Ray"
+        row, = self.plan()
+        self.assertEqual((row["status"], row["contact_id"]), ("needs a person", bo))
+        self.assertIn(f"This row uses Bo Diaz ({bo}), the oldest", row["why"])
+
     def test_a_lead_with_no_readable_name_is_not_the_same_person(self):
         self.org.get("Lead", self.lead)["Name"] = "?"
         self.add_contact("-", "info@acme.com")
