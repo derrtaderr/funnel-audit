@@ -1000,6 +1000,7 @@ def parser():
 
 
 def main(argv=None):
+    fa.any_name_prints()
     args = parser().parse_args(argv)
     try:
         return args.run(args)

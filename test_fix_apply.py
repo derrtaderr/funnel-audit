@@ -1,5 +1,7 @@
 import json
 import os
+import subprocess
+import sys
 import unittest
 from unittest import mock
 
@@ -452,6 +454,18 @@ class ReadBackTests(ApplyCase):
         self.fake.on_write = lambda: self.fake.answer_next("GET", 403, [{"errorCode": "REQUEST_LIMIT_EXCEEDED", "message": ""}])
         self.not_verified("request limit")
         self.assertIn("done", [e.get("state") for e in self.log()])
+
+
+class OutputTests(ApplyCase):
+    def test_a_name_the_terminal_can_not_show_does_not_stop_the_run(self):
+        self.org.get("Lead", self.lead)["Name"] = "\u6797"
+        bo = self.add_lead("Bo Ray", "bo@acme.com", "Acme")
+        self.approve((self.lead, self.deal), (bo, self.deal))
+        got = subprocess.run([sys.executable, fd.__file__, "apply", self.path("plan.csv"), "--convert-leads"], capture_output=True,
+                             env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}, timeout=30)
+        self.assertEqual((got.returncode, got.stderr), (0, b""))
+        self.assertIn(b"2 written", got.stdout)
+        self.assertEqual(len(self.roles()), 2)
 
 
 class Crash(BaseException):

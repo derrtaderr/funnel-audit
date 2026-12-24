@@ -550,7 +550,15 @@ def write_fix_lists(r, folder):
     return files
 
 
+def any_name_prints():
+    """Print a character this terminal doesn't have as an escape, so an odd name never stops a run."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="backslashreplace")
+
+
 def main(argv=None):
+    any_name_prints()
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--leads", required=True, help="Salesforce Leads export, or HubSpot contacts export")
     p.add_argument("--opps", required=True, help="Salesforce Opportunities export, or HubSpot deals export")

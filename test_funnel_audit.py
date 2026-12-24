@@ -1,6 +1,8 @@
 import csv
 import datetime as dt
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -168,6 +170,18 @@ class NewMeasureTests(unittest.TestCase):
                     text = f.read()
                     self.assertTrue(text.startswith(b"\xef\xbb\xbf"))
                     self.assertIn("Zo\u00eb \u6797".encode(), text)
+
+    def test_a_name_the_terminal_can_not_show_does_not_stop_the_report(self):
+        with tempfile.TemporaryDirectory() as d:
+            leads, opps = os.path.join(d, "l.csv"), os.path.join(d, "o.csv")
+            with open(leads, "w", encoding="utf-8") as f:
+                f.write("Lead ID,Email,Company,Converted,Create Date,Last Activity\n1,a@acme.com,Acme,0,2026-05-01,2026-12-01\n")
+            with open(opps, "w", encoding="utf-8") as f:
+                f.write("Opportunity ID,Opportunity Name,Account Name,Stage,Amount,Created Date\n1,\u6797,Acme,Proposal,5,2026-06-01\n")
+            got = subprocess.run([sys.executable, fa.__file__, "--leads", leads, "--opps", opps, "--today", "2026-12-18"],
+                                 capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0"}, timeout=30)
+        self.assertEqual((got.returncode, got.stderr), (0, b""))
+        self.assertIn(b"What to do with this", got.stdout)
 
     def test_fix_lists_written(self):
         leads = [{"id": "l", "email": "l@acme.com", "company": "Acme", "created": "2026-06-01",
