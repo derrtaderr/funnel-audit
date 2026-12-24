@@ -46,13 +46,13 @@ def measure(when):
 
 def approve(names):
     """What a person does in a spreadsheet: type yes next to the rows they agree with."""
-    with open(f"{OUT}/plan.csv", newline="") as f:
+    with open(f"{OUT}/plan.csv", newline="", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
     print("\n--- a person reads the plan and types yes (the demo does it here) ---")
     for r in rows:
         r["approve"] = "yes" if (r["lead_name"], r["deal_name"]) in names else ""
         print(f"[{r['approve']:3}] {r['status']}: {r['lead_name']} -> {r['deal_name']}. {r['why']}")
-    with open(f"{OUT}/plan.csv", "w", newline="") as f:
+    with open(f"{OUT}/plan.csv", "w", newline="", encoding="utf-8-sig") as f:
         w = csv.DictWriter(f, list(rows[0]))
         w.writeheader()
         w.writerows(rows)

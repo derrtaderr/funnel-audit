@@ -287,9 +287,12 @@ def safe_cell(value):
 
 
 def write_csv(path, header, rows):
-    """Write next to the target, then swap it in, so a failure never leaves half a file."""
+    """Write next to the target, then swap it in, so a failure never leaves half a file.
+
+    The mark utf-8-sig adds at the start is what makes Excel read accented names correctly.
+    """
     tmp = path + ".part"
-    with open(tmp, "w", newline="", encoding="utf-8") as f:
+    with open(tmp, "w", newline="", encoding="utf-8-sig") as f:
         w = csv.writer(f)
         w.writerow(header)
         w.writerows([safe_cell(v) for v in row] for row in rows)

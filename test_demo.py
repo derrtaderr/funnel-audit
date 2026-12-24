@@ -41,7 +41,7 @@ class DemoTests(DemoCase):
 
     def test_every_planted_case_is_proposed_sent_to_a_person_or_skipped(self):
         self.run_demo()
-        with open("demo-out/plan.csv", newline="") as f:
+        with open("demo-out/plan.csv", newline="", encoding="utf-8-sig") as f:
             got = {(r["lead_name"], r["status"], r["action"]) for r in csv.DictReader(f)}
         self.assertEqual(got, {
             ("Ana Ortiz", "proposed", "attach"), ("Ben Cole", "proposed", "convert"),

@@ -283,6 +283,14 @@ class ListTests(PlanCase):
         self.write_csv("plan.csv", rows)
         self.plan()
 
+    def test_excel_is_told_the_text_is_unicode(self):
+        # Without the mark Excel reads the file in an older format, and Zoë comes back damaged and is refused.
+        self.org.get("Lead", self.lead)["Name"] = "Zo\u00eb \u6797"
+        self.plan()
+        with open(self.path("plan.csv"), "rb") as f:
+            self.assertTrue(f.read().startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(self.read_csv("plan.csv")[0]["lead_name"], "Zo\u00eb \u6797")
+
     def test_formulas_in_crm_text_are_made_harmless(self):
         self.org.get("Lead", self.lead)["Name"] = "=cmd|' /C calc'!A0"
         self.org.get("Lead", self.lead)["LeadSource"] = "@SUM(A1)"

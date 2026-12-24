@@ -42,7 +42,7 @@ class FixCase(unittest.TestCase):
         return code or 0, out.getvalue()
 
     def read_csv(self, name):
-        with open(self.path(name), newline="", encoding="utf-8") as f:
+        with open(self.path(name), newline="", encoding="utf-8-sig") as f:
             return list(csv.DictReader(f))
 
     def write_csv(self, name, rows, header=None):
