@@ -433,6 +433,12 @@ class DiskTests(ApplyCase):
         self.assertIn("undo.jsonl", self.out)
         self.assertIn("No space left", self.out)
 
+    def test_after_the_row_was_checked_it_does_not_say_not_done(self):
+        self.full_disk_on_save(5)
+        self.assertEqual(len(self.roles()), 1)
+        self.assertNotIn("NOT DONE", self.out)
+        self.assertIn("WRITTEN BUT NOT VERIFIED", self.out)
+
     def test_before_the_write(self):
         self.full_disk_on_save(2)  # the first is the folder of the new file
         self.assertEqual(self.fake.writes, [])

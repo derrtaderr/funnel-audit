@@ -920,6 +920,8 @@ def apply_row(sf, log, user, row, status):
             if r["Id"] == log.entries[entry].get("role"):  # as it was made, so undo can tell if someone changes it later
                 log.write(entry, role_name=r["Role"], primary=r["IsPrimary"])
         wrong = read_back(sf, roles, world.deals[live["deal_id"]])
+        if not wrong and not done.get("found"):
+            log.write(entry, verified=True)
     except Problem as e:
         wrong = [str(e).rstrip(".")]
     if wrong:
@@ -927,7 +929,6 @@ def apply_row(sf, log, user, row, status):
     if done.get("found"):
         return "found", (f"{live['action']}ed, found by looking because Salesforce gave no clear answer"
                          + ("" if live["action"] == "convert" else ". Someone may have added it by hand, so undo will leave it to you"))
-    log.write(entry, verified=True)
     return "written", f"{live['action']}ed and verified"
 
 
