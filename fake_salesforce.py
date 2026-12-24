@@ -3,7 +3,12 @@
 
 It speaks the few parts of the real API that fix_deals.py uses. Records live in memory and are gone when it
 stops. Every company and person in it is made up.
+
+    python3 fake_salesforce.py
+
+It prints two settings. Paste them into a second terminal and run the fix_deals.py commands there.
 """
+import argparse
 import datetime as dt
 import json
 import re
@@ -498,3 +503,20 @@ def demo_org():
     request("Gus Lind", "gus@tidalpartners.example", "Tidal Partners", IsConverted=True, ConvertedAccountId=tidal,
             ConvertedContactId=gus)
     return org
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--port", type=int, default=8765)
+    fake = FakeSalesforce(demo_org(), p.parse_args().port)
+    print(f"export SF_INSTANCE_URL={fake.url}")
+    print(f"export SF_ACCESS_TOKEN={fake.org.token}")
+    print("Running until you press Ctrl-C.")
+    try:
+        fake.thread.join()
+    except KeyboardInterrupt:
+        fake.close()
+
+
+if __name__ == "__main__":
+    main()

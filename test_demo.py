@@ -4,11 +4,15 @@ import io
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
 
 import demo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 
@@ -47,6 +51,22 @@ class DemoTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"SF_INSTANCE_URL": "https://real.my.salesforce.com", "SF_ACCESS_TOKEN": "real"}):
             self.run_demo()
             self.assertEqual(os.environ["SF_ACCESS_TOKEN"], "real")
+
+
+class PracticeServerTests(unittest.TestCase):
+    def test_the_commands_work_from_a_shell_with_the_settings_it_prints(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, folder)
+        server = subprocess.Popen([sys.executable, "-u", os.path.join(HERE, "fake_salesforce.py"), "--port", "0"],
+                                  stdout=subprocess.PIPE, text=True)
+        self.addCleanup(server.stdout.close)
+        self.addCleanup(server.wait)
+        self.addCleanup(server.terminate)
+        settings = dict(re.fullmatch(r"export (\w+)=(\S+)\n", server.stdout.readline()).groups() for _ in range(2))
+        done = subprocess.run([sys.executable, os.path.join(HERE, "fix_deals.py"), "export", "--out", "x"], cwd=folder,
+                              env={**os.environ, **settings}, capture_output=True, text=True, timeout=20)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("7 leads", done.stdout)
 
 
 if __name__ == "__main__":
