@@ -303,6 +303,21 @@ class ListTests(PlanCase):
         with open(self.path("plan.csv"), "rb") as f:
             self.assertEqual(f.read(), before)
 
+    def test_a_file_that_is_not_a_plan_is_never_replaced(self):
+        self.write_csv("list.csv", [{"lead_id": self.lead, "deal_id": self.deal}])
+        for name, text in (("leads.csv", "Id,Name\n1,Ann\n"), ("notes.txt", "call Ann\n"), ("list.csv", None), ("old.xls", "\udcff\udcfe")):
+            with self.subTest(name=name):
+                if text:
+                    with open(self.path(name), "w", encoding="utf-8", errors="surrogateescape") as f:
+                        f.write(text)
+                with open(self.path(name), "rb") as f:
+                    before = f.read()
+                code, out = self.run_cmd("plan", "--from", self.path("list.csv"), "--out", self.path(name))
+                self.assertEqual(code, 1)
+                self.assertIn("isn't a plan", out)
+                with open(self.path(name), "rb") as f:
+                    self.assertEqual(f.read(), before)
+
     def plan_again_is_fine_without_approvals(self):
         rows = self.read_csv("plan.csv")
         rows[0]["approve"] = ""

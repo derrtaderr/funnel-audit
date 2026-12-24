@@ -310,6 +310,13 @@ def safe_cell(value):
     return text
 
 
+def ours(path, columns):
+    """Whether a file has these columns, so it is one this tool made and may replace."""
+    with open(path, "rb") as f:
+        header = f.readline().decode("utf-8-sig", "replace")
+    return set(columns) <= {c.strip().strip('"') for c in re.split("[,;\t]", header)}
+
+
 def write_csv(path, header, rows):
     """Write next to the target, then swap it in, so a failure never leaves half a file.
 
@@ -343,6 +350,10 @@ def cell(row, field):
 
 def cmd_export(args):
     sf = connect()
+    for name, _, fields in EXPORTS:
+        path = os.path.join(args.out, f"{name}.csv")
+        if os.path.exists(path) and not ours(path, [f.replace(".", " ") for f in fields]):
+            raise Problem(f"{path} is there already and isn't an export made by this tool. Use another folder.")
     pulled = [(name, fields, list(sf.query(f"SELECT {', '.join(fields)} FROM {kind}"))) for name, kind, fields in EXPORTS]
     os.makedirs(args.out, exist_ok=True)
     for name, fields, rows in pulled:
@@ -585,6 +596,8 @@ def has_approvals(path):
 
 def cmd_plan(args):
     pairs = list(dict.fromkeys(pair for path in args.lists for pair in read_list(path)))
+    if os.path.exists(args.out) and not ours(args.out, ["approve", "lead_id", "deal_id", "org_id"]):
+        raise Problem(f"{args.out} is there already and isn't a plan made by this tool. Use another name.")
     if has_approvals(args.out):
         raise Problem(f"{args.out} already has approvals in it. Use another name, or delete it first.")
     sf = connect()

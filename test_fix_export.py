@@ -62,6 +62,18 @@ class ExportTests(FixCase):
         self.assertIn('\'=HYPERLINK("http://evil.com","Acme")', [r["Company"] for r in self.read_csv("out/leads.csv")])
         self.assertEqual(self.read_csv("out/opportunities.csv")[0]["Amount"], "-500.0")
 
+    def test_a_file_that_is_not_an_export_is_never_replaced(self):
+        os.makedirs(self.path("out"))
+        with open(self.path("out/contacts.csv"), "w") as f:
+            f.write("Name,Phone\nAnn,555\n")
+        code, out = self.run_cmd("export", "--out", self.path("out"))
+        self.assertEqual((code, os.listdir(self.path("out")), self.fake.hits), (1, ["contacts.csv"], 0))
+        self.assertIn("contacts.csv", out)
+
+    def test_exporting_again_to_the_same_folder_is_fine(self):
+        for _ in range(2):
+            self.assertEqual(self.run_cmd("export", "--out", self.path("out"))[0], 0)
+
 
 class SafeCellTests(unittest.TestCase):
     def test_only_text_that_starts_like_a_formula_changes(self):
