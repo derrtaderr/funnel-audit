@@ -72,6 +72,9 @@ These also go to a person, however strong the match is:
 - another account shares the company name or the email domain, or holds a contact with the lead's email
 - two contacts on the account have the lead's email
 - a contact with the lead's email sits on a different account, because converting would make a second one
+- a contact on the account, or on any role of the deal, has the lead's name (ignoring case, accents, spacing and
+  punctuation) and isn't the contact the row uses. People are matched by email, so someone on the deal under another
+  email, or none, would otherwise be converted into a second contact
 
 "Live" means open, or won and created on or after the lead. That is the report's meaning, plus older deals
 that are still open.

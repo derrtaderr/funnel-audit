@@ -401,12 +401,13 @@ class World:
         self.deals = by_id(sf.find("Opportunity", fields, "Id", deal_ids))
         account_ids = {d["AccountId"] for d in self.deals.values()} - {None}
         self.deals.update(by_id(sf.find("Opportunity", fields, "AccountId", account_ids)))
-        roles = sf.find("OpportunityContactRole", ["OpportunityId", "ContactId", "Contact.Email"], "OpportunityId",
-                        set(self.deals))
+        roles = sf.find("OpportunityContactRole", ["OpportunityId", "ContactId", "Contact.Name", "Contact.Email"],
+                        "OpportunityId", set(self.deals))
         emails = {lower(r["Email"]) for r in self.leads.values()} - {""}
         domains = {fa.domain(e) for e in emails} - {None}
         fields = ["Name", "Email", "AccountId", "CreatedDate"]
-        contacts = by_id(sf.find("Contact", fields, "Email", emails)
+        contacts = by_id(sf.find("Contact", fields, "AccountId", {d["AccountId"] for d in self.deals.values()} - {None})
+                         + sf.find("Contact", fields, "Email", emails)
                          + sf.find("Contact", fields, "Email", {"@" + d for d in domains}, like=True)).values()
         # Accounts that could be mistaken for the right one: same name, or same website.
         names = {r["Company"] for r in self.leads.values()} | {cell(d, "Account.Name") for d in self.deals.values()}
@@ -415,6 +416,8 @@ class World:
                          + sf.find("Account", ["Name", "Website"], "Website", sites - {""} - fa.FREE_MAIL, like=True)).values()
 
         self.deals_at = grouped(self.deals.values(), lambda d: d["AccountId"])
+        self.roles_on = grouped(roles, lambda r: r["OpportunityId"])
+        self.contacts_at = grouped(contacts, lambda c: c["AccountId"])
         self.deals_of_email = grouped(roles, lambda r: lower(cell(r, "Contact.Email")))
         self.deals_of_contact = grouped(roles, lambda r: r["ContactId"])
         self.contacts_with = grouped(contacts, lambda c: lower(c["Email"]))
@@ -459,6 +462,25 @@ class World:
         on = {r["OpportunityId"] for r in roles} | {lead["ConvertedOpportunityId"]}
         return next((d for d in deal_ids if d in on), None)
 
+    def namesakes(self, lead, deal, own):
+        """Contacts who may be this person under another email, as things to say. `own` is the contact the row uses."""
+        people = {c["Id"]: (c["Name"], c["Email"], False) for c in self.contacts_at.get(deal["AccountId"], ())}
+        people.update({r["ContactId"]: (cell(r, "Contact.Name"), cell(r, "Contact.Email"), True)
+                       for r in self.roles_on.get(deal["Id"], ())})
+        said = []
+        for contact, (name, email, on) in people.items():
+            if contact == own or not name_key(name) or name_key(name) != name_key(lead["Name"]):
+                continue
+            where = "is already on this deal" if on else "is on this account, but not on this deal"
+            if on:
+                then = "leave this row blank: " + ("they would be on the deal twice" if own else "converting would make a second contact")
+            elif own:
+                then = f"they have two contacts, and this row puts {own} on the deal"
+            else:
+                then = "leave this row blank and add that contact to the deal by hand: converting would make a second contact"
+            said.append(f"{name} ({contact}, {email or 'no email'}) has the same name and {where}. If that's the same person, {then}.")
+        return said
+
     def match(self, lead, deal):
         """How this lead ties to the deal's account: (matched by, why, contacts there with its email)."""
         dom, account = fa.domain(lead["Email"]), deal["AccountId"]
@@ -493,6 +515,20 @@ def by_id(rows):
 
 def lower(text):
     return (text or "").strip().lower()
+
+
+def plain(name):
+    """A person's name without case or accents."""
+    text = unicodedata.normalize("NFKD", (name or "").casefold().translate(NO_ACCENT))
+    return "".join(c for c in text if not unicodedata.combining(c))
+
+
+NO_ACCENT = str.maketrans({"\u00f8": "o", "\u0142": "l", "\u0111": "d", "\u0131": "i"})  # letters that don't split into a letter and an accent
+
+
+def name_key(name):
+    """A person's name to compare, however it was typed."""
+    return re.sub(r"[\W_]+", "", plain(name))
 
 
 def longest_word(name):
@@ -564,6 +600,7 @@ def plan_row(world, lead_id, deal_id, others):
     if elsewhere and not contact:
         ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). "
                    "Converting would make a second contact.")
+    ask += world.namesakes(lead, deal, contact and contact["Id"])
     fills = lead["LeadSource"] if not contact and not deal["LeadSource"] else None
     if contact:
         effects = "Can be undone. The lead itself stays open."

@@ -189,6 +189,56 @@ class NeedsAPersonTests(PlanCase):
         self.assertEqual(self.asks("2 contacts")[0]["contact_id"], old)
 
 
+class SamePersonOtherEmailTests(PlanCase):
+    """People are matched by email. Someone with the same name may be the same person, so a human looks."""
+
+    def looked_at(self, *words, action="convert"):
+        row, = self.plan()
+        self.assertEqual((row["status"], row["action"]), ("needs a person", action), row["why"])
+        for w in words:
+            self.assertIn(w, row["why"])
+
+    def test_same_name_on_the_deal_however_it_is_written(self):
+        elsewhere = self.org.add("Account", Name="Globex")
+        for lead, name, email, account in (
+                ("Ann Lee", "Ann Lee", None, self.acct), ("Ann Lee", "ANN  LEE", "ann.lee@gmail.com", self.acct),
+                ("Ann Lee", "Ann Lee", "ann@globex.com", elsewhere), ("Zo\u00eb O'Brien", "Zoe OBrien", None, self.acct),
+                ("S\u00f8ren \u0141ukasz-Stra\u00dfe", "Soren Lukasz Strasse", None, self.acct),
+                ("\u674e \u5b89", "\u674e\u5b89", None, self.acct)):
+            with self.subTest(lead=lead, name=name):
+                self.org.tables["OpportunityContactRole"].clear()
+                self.org.tables["Contact"].clear()
+                self.org.get("Lead", self.lead)["Name"] = lead
+                contact = self.add_contact(name, email, account)
+                self.attach(contact)
+                self.looked_at(f"{name} ({contact}, {email or 'no email'}) has the same name and is already on this deal",
+                               "If that's the same person, leave this row blank", "second contact")
+
+    def test_same_name_on_the_account_only(self):
+        contact = self.add_contact("Ann Lee", None)
+        self.looked_at(f"Ann Lee ({contact}, no email) has the same name and is on this account, but not on this deal",
+                       "add that contact to the deal by hand")
+
+    def test_beside_the_contact_the_row_attaches(self):
+        self.add_contact("Ann Lee", "ann@acme.com")
+        twin = self.add_contact("Ann Lee", "ann@home.example")
+        self.looked_at(twin, "not on this deal", action="attach")
+        self.attach(twin)
+        self.looked_at(twin, "already on this deal", "on the deal twice", action="attach")
+
+    def test_the_contact_the_row_attaches_and_other_names_are_no_reason(self):
+        self.attach(self.add_contact("Bo Ray", "bo@acme.com"))
+        self.add_contact("Cy Lee", "cy@acme.com")  # the same last name counts only on the deal
+        self.assertEqual(self.plan()[0]["status"], "proposed")
+        self.add_contact("Ann Lee", "ann@acme.com")
+        self.assertEqual(self.plan()[0]["status"], "proposed")
+
+    def test_names_with_nothing_to_compare_are_not_the_same(self):
+        self.org.get("Lead", self.lead)["Name"] = "."
+        self.attach(self.add_contact("-", "bo@acme.com"))
+        self.assertEqual(self.plan()[0]["status"], "proposed")
+
+
 class SkippedTests(PlanCase):
     def skipped(self, *words, pairs=()):
         row, = self.plan(*pairs)
