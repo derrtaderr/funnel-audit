@@ -101,9 +101,11 @@ approved rows for one person on one deal (the same email or the same contact): o
 **6. What "changed since the plan" means.** `apply` refuses a row when the lead's name, email or company, the
 contact, the action, or the deal's name, stage, amount or account is different from the plan; when a new live
 deal, a new account with the same name or domain, or a new contact with the lead's email has appeared, on any account
-or none; when the match is weaker than it was; or when
+or none; when someone who may be this person (same name, same last name on the deal, or a contact on the deal that
+can't be read) has turned up on the deal or the account; when the match is weaker than it was; or when
 the conversion would now fill a lead source the plan didn't mention. It names what changed. Changes our own
-earlier rows cause, such as a colleague's conversion filling the lead source first, don't count.
+earlier rows cause, such as a colleague's conversion filling the lead source first, don't count. One does: a row that puts someone with the
+same name or last name on the deal. The later row is then refused, and a new plan names that contact.
 
 **7. Undo record.** One JSON line is written and forced to disk before each write, and a second one after.
 Only ids, no names or emails. If the program dies between the two, the next `apply` or `undo` looks in Salesforce

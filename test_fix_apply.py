@@ -212,6 +212,37 @@ class ChangedSinceThePlanTests(ApplyCase):
         self.apply("--convert-leads")
         self.assertEqual(self.code, 0, self.out)
 
+    def test_someone_who_may_be_this_person_turned_up_since(self):
+        me = self.org.user_id
+        for has_contact in (False, True):
+            for name, on, seen in (("Ann Lee", False, True), ("Ann Lee", True, True), ("Bob Lee", True, True), ("Di", True, False)):
+                with self.subTest(has_contact=has_contact, name=name, on=on, seen=seen):
+                    for kind in ("Contact", "OpportunityContactRole"):
+                        self.org.tables[kind].clear()
+                    if has_contact:
+                        self.add_contact("Ann Lee", "ann@acme.com")
+                    self.approve()
+                    new = self.add_contact(name, None)
+                    if on:
+                        self.attach(new)
+                    if not seen:
+                        self.org.hide(new, me)
+                    self.refused("someone who may be this person", new)
+
+    def test_someone_the_plan_named_was_put_on_the_deal_since(self):
+        twin = self.add_contact("Ann Lee", None)
+        self.approve()
+        self.attach(twin)
+        self.refused("someone who may be this person")
+
+    def test_a_yes_after_reading_about_the_other_person_counts(self):
+        twin = self.add_contact("Ann Lee", None)
+        self.attach(twin)
+        self.attach(twin)
+        self.assertIn(twin, self.approve()[0]["why"])
+        self.apply("--convert-leads")
+        self.assertEqual((self.code, len(self.roles())), (0, 3), self.out)
+
     def test_a_match_that_got_weaker(self):
         self.approve()
         self.org.get("Account", self.acct)["Website"] = None

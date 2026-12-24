@@ -383,7 +383,7 @@ def cmd_export(args):
 
 COLUMNS = ["approve", "status", "action", "lead_id", "lead_name", "email", "company", "deal_id", "deal_name", "deal_stage",
            "deal_amount", "account_id", "account_name", "contact_id", "matched_by", "why", "side_effects", "other_deals", "other_accounts",
-           "same_email", "fills_lead_source", "org_id"]
+           "same_email", "same_name", "fills_lead_source", "org_id"]
 STRENGTH = ("email", "email domain", "colleague's domain", "company name", "nothing")  # strongest first
 STRONG = STRENGTH[:2]  # good enough to propose
 PROPOSED, ASK, SKIPPED = "proposed", "needs a person", "skipped"
@@ -463,13 +463,17 @@ class World:
         return next((d for d in deal_ids if d in on), None)
 
     def namesakes(self, lead, deal, own):
-        """Contacts who may be this person under another email, as things to say. `own` is the contact the row uses."""
-        people = {c["Id"]: (c["Name"], c["Email"], False) for c in self.contacts_at.get(deal["AccountId"], ())}
-        people.update({r["ContactId"]: (cell(r, "Contact.Name"), cell(r, "Contact.Email"), True)
-                       for r in self.roles_on.get(deal["Id"], ())})
+        """Contacts who may be this person under another email: what to say, and the ids of them and their roles here.
+
+        `own` is the contact the row uses.
+        """
+        on_deal = grouped(self.roles_on.get(deal["Id"], ()), lambda r: r["ContactId"])
+        people = {c["Id"]: (c["Name"], c["Email"]) for c in self.contacts_at.get(deal["AccountId"], ())}
+        people.update({r["ContactId"]: (cell(r, "Contact.Name"), cell(r, "Contact.Email")) for r in self.roles_on.get(deal["Id"], ())})
         twice = "they would be on the deal twice" if own else "converting would make a second contact"
-        said = []
-        for contact, (name, email, on) in people.items():
+        said, ids = [], []
+        for contact, (name, email) in people.items():
+            on = on_deal.get(contact, [])
             same = name_key(name) and name_key(name) == name_key(lead["Name"])
             if contact == own:
                 continue
@@ -486,7 +490,10 @@ class World:
                 said.append(f"{name} ({contact}, {email or 'no email'}) has the same {'name' if same else 'last name'} and is "
                             f"{'already on this deal' if on else 'on this account, but not on this deal'}. "
                             f"If that's the same person, {then}.")
-        return said
+            else:
+                continue
+            ids += [contact] + [r["Id"] for r in on]
+        return said, ids
 
     def match(self, lead, deal):
         """How this lead ties to the deal's account: (matched by, why, contacts there with its email)."""
@@ -619,7 +626,8 @@ def plan_row(world, lead_id, deal_id, others):
     if elsewhere and not contact:
         ask.append(f"This person is already a contact somewhere else ({', '.join(elsewhere)}). "
                    "Converting would make a second contact.")
-    ask += world.namesakes(lead, deal, contact and contact["Id"])
+    said, namesakes = world.namesakes(lead, deal, contact and contact["Id"])
+    ask += said
     fills = lead["LeadSource"] if not contact and not deal["LeadSource"] else None
     if contact:
         effects = "Can be undone. The lead itself stays open."
@@ -631,6 +639,7 @@ def plan_row(world, lead_id, deal_id, others):
             "action": "attach" if contact else "convert", "contact_id": contact and contact["Id"], "matched_by": how,
             "why": " ".join([why] + ask), "side_effects": effects, "other_deals": " ".join(others),
             "other_accounts": " ".join(lookalikes), "fills_lead_source": fills,
+            "same_name": " ".join(sorted(namesakes)),
             "same_email": " ".join(sorted(c["Id"] for c in world.contacts_with.get(lower(lead["Email"]), ())))}
 
 
@@ -926,7 +935,8 @@ def changes(row, live):
     if row["matched_by"] not in STRENGTH or STRENGTH.index(live["matched_by"]) > STRENGTH.index(row["matched_by"]):
         out.append(f"matched by was '{row['matched_by']}', now '{live['matched_by']}'")
     for c, what in (("other_deals", "there is a new live deal"), ("other_accounts", "another account now looks the same"),
-                    ("same_email", "there is another contact with this email")):
+                    ("same_email", "there is another contact with this email"),
+                    ("same_name", "someone who may be this person is now on the deal or the account")):
         new = set(live[c].split()) - set((row[c] or "").split())
         if new:
             out.append(f"{what} ({', '.join(sorted(new))})")
