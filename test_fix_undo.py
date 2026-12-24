@@ -164,6 +164,62 @@ class UndoTests(UndoCase):
         self.assertEqual((self.code, len(self.roles())), (0, 1))
 
 
+class CanNotSeeTests(UndoCase):
+    """An empty answer means the role is gone only if this user can read the deal it was on."""
+
+    def left_open(self, *words):
+        self.undo()
+        self.assertEqual((self.code, self.fake.writes), (1, []), self.out)
+        self.assertNotIn("already gone:", self.out)
+        self.assertIn("0 already gone", self.out)
+        self.assertNotIn("undone", [e.get("state") for e in self.log()])
+        for w in words:
+            self.assertIn(w, self.out)
+
+    def then_removed_by_someone_who_can(self):
+        self.undo()
+        self.assertEqual((self.code, self.made()), (0, None), self.out)
+
+    def test_the_deal_is_hidden(self):
+        self.applied()
+        first = self.org.user_id
+        for user in (first, self.org.new_id("User")):
+            with self.subTest(same_user=user == first):
+                self.org.user_id = user
+                self.org.hide(self.deal, user)
+                self.left_open("deleted, or you can't see it", "Run undo again as someone who can", "If the deal was deleted")
+        self.org.hidden.clear()
+        self.then_removed_by_someone_who_can()
+
+    def test_every_contact_role_is_hidden(self):
+        self.applied()
+        self.org.hidden.add("OpportunityContactRole")
+        self.left_open("can't see any contact roles", f"{self.fake.url}/{self.deal}")
+        self.org.hidden.clear()
+        self.then_removed_by_someone_who_can()
+
+    def test_a_deleted_deal_looks_the_same(self):
+        self.applied()
+        del self.org.tables["Opportunity"][self.deal]
+        self.org.tables["OpportunityContactRole"].pop(self.made()["Id"])
+        self.left_open("deleted, or you can't see it", "nothing left to undo")
+
+    def test_the_deal_goes_out_of_sight_while_the_delete_gets_no_answer(self):
+        self.applied()
+        self.fake.on_write = lambda: self.org.hide(self.deal, self.org.user_id)
+        self.fake.drop_next("DELETE")
+        self.undo()
+        self.assertEqual((self.code, len(self.fake.writes)), (1, 1), self.out)
+        self.assertNotIn("undone", [e.get("state") for e in self.log()])
+
+    def test_the_last_contact_role_in_the_org_can_be_removed(self):
+        self.applied()
+        for role in [r["Id"] for r in self.org.all("OpportunityContactRole") if r["Id"] != self.made()["Id"]]:
+            del self.org.tables["OpportunityContactRole"][role]
+        self.fake.drop_next("DELETE")
+        self.then_removed_by_someone_who_can()
+
+
 class DamagedFileTests(UndoCase):
     """A line that can't be read may be a write that nobody will hear about, so it's always said and never exit 0."""
 

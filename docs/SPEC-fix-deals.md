@@ -127,6 +127,10 @@ still the same deal, contact, role and primary flag as when it was made. A role 
 and a link to the deal, and left for a person. If someone has given it a role since, it is in use and is left alone. Conversions are listed as
 not undoable.
 
+Not finding the contact role means it's gone only if this user can read the deal it was on, and sees at least one
+contact role somewhere. Otherwise the record stays open, the row says so, and the exit code is 1. A deleted deal looks
+the same as a hidden one, so the message names both.
+
 **9. Checking the write.** "Verified" means the person was read back on the deal, and the deal's owner, stage
 and amount are what they were before. A write that got no clear answer and was found by looking is counted as "found",
 not "written", because someone may have done it by hand. If automation in the org changed one of them, the row says
