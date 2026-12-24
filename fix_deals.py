@@ -787,21 +787,22 @@ class UndoLog:
         for eid in open_ones:
             e, found, why = self.entries[eid], None, None
             over = dt.datetime.fromisoformat(e["at"]) + dt.timedelta(seconds=WAIT)
-            by_hand = (f"Or look at {sf.url}/{e['deal']} yourself. If you know how it ended, run apply with --undo-file and a "
-                       "new name.")
+            early = dt.datetime.now(dt.timezone.utc) < over
+            by_hand = (f"Or {f'wait until {over.astimezone():%H:%M} and then ' if early else ''}look at {sf.url}/{e['deal']} "
+                       "yourself. If you know how it ended, run apply with --undo-file and a new name.")
             if e["user"] != user:
                 why = f"An unfinished run by another Salesforce user ({e['user']}) left this. Run it again as that user. {by_hand}"
             else:
                 found = landed(sf, e)
-                if not found and dt.datetime.now(dt.timezone.utc) < over:
+                if not found and early:
                     why = ("An earlier run got no clear answer, and the write may still finish. "
-                           f"Wait a few minutes, until {over.astimezone():%H:%M}, and run this again.")
+                           f"Wait a few minutes, until {over.astimezone():%H:%M}, and run this again. {self.keep()}")
                 elif not found:
                     why = no_telling(sf, e)
                     why = why and f"An earlier run got no clear answer. {why} Run it again as a user who can. {by_hand}"
             if why:
                 count["unknown"] += 1
-                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why} {self.keep()}")
+                print(f"UNKNOWN: lead {e['lead']} on deal {e['deal']}. {why}")
             else:
                 count["found" if found else "not written"] += 1
                 self.write(eid, **(found or {"state": "not written"}))

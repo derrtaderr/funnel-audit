@@ -832,8 +832,9 @@ class UnknownWriteTests(ApplyCase):
         before = self.log()
         self.apply()
         self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before))
-        for words in ("another Salesforce user", first, "--undo-file"):
+        for words in ("another Salesforce user", first, "Or look at", "a new name"):
             self.assertIn(words, self.out)
+        self.assertNotIn("Keep using this undo record", self.out)
         self.org.user_id = first
         self.apply()
         self.assertEqual((self.code, len(self.roles())), (0, 2), self.out)
@@ -846,9 +847,23 @@ class UnknownWriteTests(ApplyCase):
         self.apply()
         self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before))
         self.assertIn("can't see any contact roles, or your org has none yet", self.out)
+        self.assertNotIn("Keep using this undo record", self.out)
         self.org.hidden.clear()
         self.apply()
         self.assertEqual(len([r for r in self.roles() if r["ContactId"] == self.ann]), 1)
+
+    def test_the_message_gives_one_way_out(self):
+        self.approve()
+        self.fake.hold_next("POST")
+        self.apply()
+        self.apply()
+        self.assertIn("Keep using this undo record", self.out)
+        self.assertNotIn("a new name", self.out)
+        # Someone else must not start a new undo record while the write can still land.
+        self.org.user_id = self.org.new_id("User")
+        self.apply()
+        self.assertRegex(self.out, r"Or wait until \d\d:\d\d and then look at")
+        self.assertNotIn("Keep using this undo record", self.out)
 
     def test_the_wait_is_as_long_as_salesforce_can_take(self):
         self.approve()
@@ -868,8 +883,9 @@ class UnknownWriteTests(ApplyCase):
         self.org.hide(hidden, first)
         self.apply("--convert-leads")
         self.assertEqual((self.code, self.fake.writes, self.log()), (1, [], before), self.out)
-        for w in ("deleted, or you can't see it", "Run it again as a user who can", "--undo-file", *words):
+        for w in ("deleted, or you can't see it", "Run it again as a user who can", "a new name", *words):
             self.assertIn(w, self.out)
+        self.assertNotIn("Keep using this undo record", self.out)
         self.org.hidden.clear()
         self.apply("--convert-leads")
         self.assertEqual((self.code, self.fake.writes, len(self.roles())), (0, [], 1), self.out)
